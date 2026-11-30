@@ -16,6 +16,8 @@ export const COMPANY = {
   country: 'Czech Republic',
   address: 'Cimburkova 916/8, Žižkov, 130 00 Prague 3, Czech Republic',
   courtRegistry: 'Municipal Court in Prague',
+  courtFile: 'C 400910',
+  incorporated: '21 March 2024',
   email: 'b2b@cryp2bus.com',
   phone: '+48573569975',
   phoneDisplay: '+48 573 569 975',

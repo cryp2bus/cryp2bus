@@ -1,8 +1,9 @@
 import { formatUtms, getUtms, hasUtms } from '@/lib/utm';
 import { normalizePhone } from '@/lib/formValidation';
 
+// Cryp2bus-only lead intake (Supabase edge function -> private table). Not a secret.
 const DEFAULT_WEBHOOK =
-  'https://script.google.com/macros/s/AKfycbxgm1M73LWE_23wtbWzJjLBwd7P_s1t46Y2bwDNf2Wc9KKkGjjPtR91xFTkKdp64PHV/exec';
+  'https://kdfplyggihegpxokxhxi.supabase.co/functions/v1/cryp2bus-lead';
 
 export async function submitLead({
   name,
@@ -42,7 +43,7 @@ export async function submitLead({
     email: email?.trim() ?? '',
     phone: phone ? normalizePhone(phone) : '',
     consent,
-    project: import.meta.env.VITE_PROJECT_NAME || 'cryptobus',
+    project: import.meta.env.VITE_PROJECT_NAME || 'cryp2bus',
     source: source || detailParts.join(' | '),
     timestamp: new Date().toISOString(),
     ...(company?.trim() ? { company: company.trim() } : {}),
