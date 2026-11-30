@@ -6,6 +6,7 @@ import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Field
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import { openSigned } from '@/pages/app/ClientPages';
+import { AdminCompanyTeam, MarketHint } from '@/pages/app/TeamDeals';
 import {
   ADMIN_REQUEST_STATUS, BENEFICIARY_STATUS, COMPANY_STATUS, CSV_HEADER, KYB_DOCUMENTS, REQUEST_KINDS,
   csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, adminLabel, quoteLines, quoteMode, quoteNumbers,
@@ -33,11 +34,12 @@ function Stat({ label, value, to }) {
 export function AdminOverview() {
   const d = useLoad(async () => {
     const count = async (table, col, val) => (await supabase.from(table).select('id', { count: 'exact', head: true }).eq(col, val)).count;
+    const disputes = (await supabase.from('c2b_disputes').select('id', { count: 'exact', head: true }).in('status', ['open', 'resolution_proposed'])).count;
     const [submitted, pending, accepted, confirm, beneficiaries, fees] = await Promise.all([
       count('c2b_companies', 'status', 'submitted'), count('c2b_requests', 'status', 'pending'), count('c2b_requests', 'status', 'accepted'),
       count('c2b_requests', 'status', 'awaiting_confirmation'), count('c2b_beneficiaries', 'status', 'pending'), count('c2b_fee_changes', 'status', 'pending'),
     ]);
-    return { submitted, pending, accepted, confirm, beneficiaries, fees };
+    return { submitted, pending, accepted, confirm, beneficiaries, fees, disputes };
   });
   return (
     <>
@@ -49,6 +51,7 @@ export function AdminOverview() {
         <Stat label="Accepted, to execute" value={d.data?.accepted} to="/app/admin/requests?status=accepted" />
         <Stat label="Waiting for 2nd admin" value={d.data?.confirm} to="/app/admin/requests?status=awaiting_confirmation" />
         <Stat label="Fee change to approve" value={d.data?.fees} to="/app/admin/fees" />
+        <Stat label="Open disputes" value={d.data?.disputes} to="/app/admin/disputes" />
       </div>
       <Notice tone="muted">
         Four-eyes rules: one admin records a manual transaction and a different admin confirms it; fee changes need a second admin; nobody reviews or executes
@@ -197,12 +200,13 @@ export function AdminCompany() {
           )}
         </Card>
       ) : <FormError message={error} />}
+      <AdminCompanyTeam company={company} />
       <Card title="Requests">
         {!requests.length ? <p className="text-sm text-muted-foreground">No requests.</p> : (
           <ul className="space-y-2 text-sm">
             {requests.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{r.ref} · {REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</span>
+                <Link className="hover:text-electric" to={`/app/admin/requests/${r.id}`}>{r.ref} · {REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</Link>
                 <Badge meta={ADMIN_REQUEST_STATUS[r.status]} />
               </li>
             ))}
@@ -243,6 +247,7 @@ function QuoteForm({ request, fees, onDone }) {
         <Field id={`spread-${request.id}`} label="Spread %"><TextInput id={`spread-${request.id}`} inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} /></Field>
         <Field id={`valid-${request.id}`} label="Valid, minutes"><TextInput id={`valid-${request.id}`} inputMode="numeric" value={valid} onChange={(e) => setValid(e.target.value)} /></Field>
       </div>
+      <MarketHint asset={request.asset} fiat={request.fiat} onUse={setRate} />
       {preview ? (
         <p className="text-xs text-muted-foreground">
           Client price {preview.price.toLocaleString('en-GB', { maximumFractionDigits: 6 })} {request.fiat}
@@ -412,7 +417,7 @@ export function AdminRequests() {
             <Card key={r.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium">{REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</p>
+                  <p className="font-medium"><Link className="hover:text-electric" to={`/app/admin/requests/${r.id}`}>{REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</Link></p>
                   <p className="text-xs text-muted-foreground">
                     {r.ref} · <Link className="hover:text-electric" to={`/app/admin/companies/${r.company_id}`}>{r.c2b_companies?.legal_name}</Link> · {pairLabel(r)} · {formatDate(r.created_at)}
                   </p>
@@ -450,6 +455,12 @@ const ACTION_LABELS = {
   'beneficiary.added': 'Beneficiary added', 'beneficiary.approved': 'Beneficiary approved', 'beneficiary.rejected': 'Beneficiary rejected',
   'beneficiary.archived': 'Beneficiary archived', 'invoice.viewed': 'Invoice opened', 'fees.proposed': 'Fee change proposed',
   'fees.applied': 'Fee change applied', 'fees.rejected': 'Fee change rejected', 'fees.withdrawn': 'Fee change withdrawn',
+  'member.invited': 'Colleague invited', 'member.joined': 'Member joined', 'member.invite_declined': 'Invitation declined',
+  'member.invite_revoked': 'Invitation revoked', 'member.role_changed': 'Role changed', 'member.removed': 'Member removed', 'member.left': 'Member left',
+  'dispute.opened': 'Dispute opened', 'dispute.withdrawn': 'Dispute withdrawn', 'dispute.resolution_proposed': 'Resolution proposed',
+  'dispute.resolved': 'Dispute resolved', 'dispute.proposal_withdrawn': 'Resolution proposal withdrawn', 'dispute.proposal_returned': 'Resolution sent back',
+  'request.expired': 'Request closed automatically', 'company.exported': 'Data exported by client', 'company.exported_by_admin': 'Data exported by admin',
+  'company.erasure_requested': 'Deletion requested', 'retention.run': 'Retention job',
 };
 
 export function AdminAudit() {
@@ -474,6 +485,8 @@ export function AdminAudit() {
                   {e.details?.tx_reference ? ` · ref ${e.details.tx_reference}` : ''}
                   {e.details?.reason ? ` · “${e.details.reason}”` : ''}
                   {e.details?.file ? ` · ${e.details.file}` : ''}
+                  {e.details?.email ? ` · ${e.details.email}` : ''}
+                  {e.details?.role ? ` · ${e.details.role}` : ''}
                   {e.company_id ? <> · <Link className="hover:text-electric" to={`/app/admin/companies/${e.company_id}`}>company</Link></> : null}
                 </p>
               </li>
@@ -671,7 +684,7 @@ export function AdminEmails() {
                   <span className="font-medium">{n.subject}</span>
                   <span className="text-xs text-muted-foreground">{n.status} · {formatDate(n.created_at)}</span>
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">To {n.audience === 'client' ? 'client' : 'admin'} {n.to_email} · {n.body}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">To {{ client: 'client', admin: 'admin', invite: 'invitee' }[n.audience] ?? n.audience} {n.to_email} · {n.body}</p>
               </li>
             ))}
           </ul>

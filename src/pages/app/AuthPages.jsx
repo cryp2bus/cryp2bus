@@ -29,6 +29,9 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [idle] = useState(() => {
+    try { const v = sessionStorage.getItem('c2b_idle_signout'); sessionStorage.removeItem('c2b_idle_signout'); return Boolean(v); } catch { return false; }
+  });
   if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
 
   const submit = async (event) => {
@@ -45,9 +48,10 @@ export function Login() {
     <AuthFrame
       title="Sign in"
       subtitle="Sign in to the Cryp2bus business cabinet."
-      footer={<p>New company? <Link className="text-electric hover:underline" to="/app/signup">Create an account</Link></p>}
+      footer={<p>New company or invited by a colleague? <Link className="text-electric hover:underline" to="/app/signup">Create an account</Link></p>}
     >
       <form className="space-y-4" noValidate onSubmit={submit}>
+        {idle ? <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">You were signed out after a period of inactivity.</p> : null}
         <FormError message={error} />
         <Field id="email" label="Work email">
           <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />

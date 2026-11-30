@@ -6,21 +6,27 @@ import { CountryOptions, Field, SelectInput, TextInput } from '@/components/demo
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import { TotpEnroll } from '@/pages/app/AuthPages';
+import { DataCard, InvitesCard, RatesCard } from '@/pages/app/TeamDeals';
 import { BUSINESS_TYPES, MONTHLY_VOLUMES } from '@/lib/demo/config';
 import {
   COMPANY_STATUS, KYB_DOCUMENTS, REQUEST_KINDS, REQUEST_STATUS, REQUIRED_DOC_IDS,
-  formatAmount, formatDate, money, pairLabel,
+  canDo, formatAmount, formatDate, money, pairLabel,
 } from '@/lib/c2b/config';
 import { ALLOWED_MIME, errorText, kickNotify, KYB_BUCKET, MAX_FILE_BYTES, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
 
 export function useCompany() {
   return useLoad(async () => {
+    const { data: { session } } = await supabase.auth.getSession();
     const company = must(await supabase.from('c2b_companies').select('*').maybeSingle());
     const documents = company
       ? must(await supabase.from('c2b_documents').select('*').eq('company_id', company.id).order('created_at'))
       : [];
-    return { company, documents };
+    const member = session
+      ? must(await supabase.from('c2b_members').select('*').eq('user_id', session.user.id).maybeSingle())
+      : null;
+    const invites = company ? [] : must(await supabase.from('c2b_invites').select('*').eq('status', 'pending').order('created_at'));
+    return { company, documents, member, role: member?.role ?? null, invites };
   });
 }
 
@@ -69,6 +75,7 @@ export function ClientOverview() {
         subtitle={COMPANY_STATUS[status].summary}
         action={<Badge meta={COMPANY_STATUS[status]} className="self-start sm:self-auto" />}
       />
+      {!company && c.data.invites.length ? <InvitesCard invites={c.data.invites} onDone={c.reload} /> : null}
       <Steps company={company} documents={documents} />
       {status === 'rejected' && company.review_reason ? (
         <Notice tone="red"><span className="font-semibold">Reviewer comment:</span> {company.review_reason}</Notice>
@@ -84,11 +91,12 @@ export function ClientOverview() {
         </Card>
         <Card
           title="Recent requests"
-          action={status === 'approved' ? <Button asChild size="sm"><Link to="/app/requests?new=1"><Plus className="h-4 w-4" />New</Link></Button> : null}
+          action={status === 'approved' && canDo(c.data.role, 'trade') ? <Button asChild size="sm"><Link to="/app/requests?new=1"><Plus className="h-4 w-4" />New</Link></Button> : null}
         >
           {r.loading && !r.data ? <Loading /> : <RequestList rows={r.data ?? []} compact />}
         </Card>
       </div>
+      {status === 'approved' ? <RatesCard /> : null}
     </>
   );
 }
@@ -251,9 +259,9 @@ export function ClientCompany() {
   const [submitting, setSubmitting] = useState(false);
   if (c.loading && !c.data) return <Loading />;
   if (c.error) return <FormError message={errorText(c.error)} />;
-  const { company, documents } = c.data;
+  const { company, documents, role } = c.data;
   const status = company?.status ?? 'none';
-  const editable = !company || ['draft', 'rejected'].includes(status);
+  const editable = (!company || role === 'admin') && ['none', 'draft', 'rejected'].includes(status);
   const missing = REQUIRED_DOC_IDS.filter((id) => !documents.some((d) => d.doc_type === id));
 
   const submit = async () => {
@@ -282,7 +290,13 @@ export function ClientCompany() {
             ['Contact person', company.contact_name], ['Contact phone', company.contact_phone], ['Submitted', formatDate(company.submitted_at)],
           ]} />
         )}
-        {!editable ? <p className="mt-4 text-xs text-muted-foreground">The profile is locked while it is under review or approved. To change it, write to b2b@cryp2bus.com.</p> : null}
+        {!editable ? (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {company && role !== 'admin' && ['draft', 'rejected'].includes(status)
+              ? 'Only company admins can edit the profile and documents.'
+              : 'The profile is locked while it is under review or approved. To change it, write to b2b@cryp2bus.com.'}
+          </p>
+        ) : null}
       </Card>
       {company ? (
         <Card title="KYB documents">
@@ -307,6 +321,7 @@ export function ClientCompany() {
           <Button className="mt-4" disabled={submitting || missing.length > 0} onClick={submit}>{submitting ? 'Submitting…' : 'Submit for review'}</Button>
         </Card>
       ) : null}
+      {company && role === 'admin' ? <DataCard company={company} /> : null}
     </>
   );
 }
@@ -319,7 +334,7 @@ export function RequestList({ rows, compact, onCancel }) {
         <li key={r.id} className="py-3 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-sm font-medium">{REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</p>
+              <p className="text-sm font-medium"><Link className="hover:text-electric" to={`/app/requests/${r.id}`}>{REQUEST_KINDS[r.kind].label} · {formatAmount(r)}</Link></p>
               <p className="text-xs text-muted-foreground">{r.ref} · {pairLabel(r)} · {formatDate(r.created_at)}</p>
             </div>
             <div className="flex items-center gap-2">

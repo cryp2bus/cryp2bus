@@ -5,6 +5,7 @@ import { RequireArea } from '@/components/app/AppLayout';
 import { ForgotPassword, Login, Mfa, ResetPassword, Signup } from '@/pages/app/AuthPages';
 import { ClientCompany, ClientOverview, SecurityPage } from '@/pages/app/ClientPages';
 import { ClientBeneficiaries, ClientHistory, ClientRequests } from '@/pages/app/ClientMoney';
+import { AdminDisputes, ClientTeam, RequestDetail } from '@/pages/app/TeamDeals';
 import {
   AdminAudit, AdminBeneficiaries, AdminCompanies, AdminCompany, AdminEmails, AdminFees, AdminHistory, AdminOverview, AdminRequests,
 } from '@/pages/app/AdminPages';
@@ -36,6 +37,8 @@ export default function AppShell() {
           <Route path="company" element={<ClientCompany />} />
           <Route path="beneficiaries" element={<ClientBeneficiaries />} />
           <Route path="requests" element={<ClientRequests />} />
+          <Route path="requests/:id" element={<RequestDetail />} />
+          <Route path="team" element={<ClientTeam />} />
           <Route path="history" element={<ClientHistory />} />
           <Route path="security" element={<SecurityPage />} />
         </Route>
@@ -45,6 +48,8 @@ export default function AppShell() {
           <Route path="companies/:id" element={<AdminCompany />} />
           <Route path="beneficiaries" element={<AdminBeneficiaries />} />
           <Route path="requests" element={<AdminRequests />} />
+          <Route path="requests/:id" element={<RequestDetail admin />} />
+          <Route path="disputes" element={<AdminDisputes />} />
           <Route path="history" element={<AdminHistory />} />
           <Route path="fees" element={<AdminFees />} />
           <Route path="emails" element={<AdminEmails />} />
