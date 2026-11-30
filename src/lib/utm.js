@@ -1,6 +1,6 @@
 import { hasAnalyticsConsent } from '@/lib/cookieConsent';
 
-const UTM_STORAGE_KEY = 'cryptobus_utm';
+const UTM_STORAGE_KEY = 'cryp2bus_utm';
 const UTM_KEYS = [
   'utm_source',
   'utm_medium',

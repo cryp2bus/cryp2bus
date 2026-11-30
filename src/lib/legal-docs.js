@@ -29,7 +29,8 @@ export const LEGAL_DOCS = {
           `Legal form: ${COMPANY.legalForm}`,
           `Registration number (IČO): ${COMPANY.ico}`,
           `Registered address: ${COMPANY.address}`,
-          `Commercial register: ${COMPANY.courtRegistry}`,
+          `Commercial register: ${COMPANY.courtRegistry}, file no. ${COMPANY.courtFile} (registered ${COMPANY.incorporated})`,
+          'Trade licence (Czech Trade Licensing Register) covering, among other things, the provision of services related to virtual assets.',
         ].join(P),
       },
       {
@@ -145,7 +146,7 @@ export const LEGAL_DOCS = {
         title: '6. Recipients',
         text: [
           `${COMPANY.partnerName} (Malta), our white-label partner, if your application proceeds towards onboarding and the partner needs the information to provide crypto-asset services.`,
-          'Service providers acting on our behalf: website hosting (GitHub, Inc.), storage of form submissions (Google), and email services. They process data only on our instructions.',
+          'Service providers acting on our behalf: website hosting (GitHub, Inc.), storage of form submissions (Supabase, database hosted in the EU, Frankfurt), and email services. They process data only on our instructions.',
           'Meta Platforms Ireland Limited, only if you accept cookies. For the collection and transmission of data through the pixel, we and Meta may act as joint controllers; Meta’s further processing is described in Meta’s privacy policy.',
           'Binance and CoinGecko receive technical data when your browser loads market prices.',
           'Public authorities, courts and advisers where we are required or entitled to disclose data by law.',
@@ -154,7 +155,7 @@ export const LEGAL_DOCS = {
       },
       {
         title: '7. Transfers outside the EEA',
-        text: 'Some providers (for example Google, GitHub and Meta) may process data in the United States or other countries outside the EEA. Where this happens we rely on an adequacy decision, such as the EU–U.S. Data Privacy Framework for certified providers, or on the European Commission’s standard contractual clauses.',
+        text: 'Some providers (for example Supabase, GitHub and Meta) may process or access data from the United States or other countries outside the EEA. Where this happens we rely on an adequacy decision, such as the EU–U.S. Data Privacy Framework for certified providers, or on the European Commission’s standard contractual clauses.',
       },
       {
         title: '8. How long we keep data',
@@ -255,7 +256,7 @@ export const LEGAL_DOCS = {
       },
       {
         title: '6. Liquidity and operational risk',
-        text: 'Markets can become illiquid. Network congestion, technical failures, cyber attacks, banking delays and compliance reviews can delay or prevent a transaction.',
+        text: 'Markets can become illiquid. Transactions are executed manually by our operations team, so execution is not instant and the market price can move before a transaction is completed. Network congestion, technical failures, cyber attacks, banking delays and compliance reviews can delay or prevent a transaction.',
       },
       {
         title: '7. Legal and regulatory risk',

@@ -9,7 +9,7 @@ const STEPS = [
   { icon: ShieldCheck, text: 'We check the payer, beneficiary, invoice and purpose of payment' },
   { icon: FileCheck2, text: 'Receive a quote with the settlement method and all costs' },
   { icon: Banknote, text: 'Fund the transaction' },
-  { icon: FileDown, text: 'Settlement is executed and you receive a confirmation' },
+  { icon: FileDown, text: 'Our operations team executes the payment manually and confirms when it is done' },
 ];
 
 export default function InvoicePayments() {

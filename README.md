@@ -1,6 +1,6 @@
-# Cryptobus
+# Cryp2bus
 
-Source code of the **Cryptobus** website (cryp2bus.com).
+Source code of the **Cryp2bus** website (cryp2bus.com).
 
 Stack: React, Vite, Tailwind CSS.
 
