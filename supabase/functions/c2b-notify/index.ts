@@ -9,18 +9,26 @@ const DISCLOSURE =
   "Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909) under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).";
 const BLOCKED_DOMAINS = /@(example\.(com|org|net)|.*\.test|.*\.invalid)$/i;
 
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const ORIGINS = new Set(["https://cryp2bus.com", "https://www.cryp2bus.com", "http://localhost:4173", "http://localhost:5173"]);
+let cors: Record<string, string> = {};
 
 function esc(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  cors = {
+    "Access-Control-Allow-Origin": ORIGINS.has(origin) ? origin : "https://cryp2bus.com",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    Vary: "Origin",
+  };
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // Only signed-in users may trigger processing (the gateway also lets the publishable key through).
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data: who } = token ? await db.auth.getUser(token) : { data: { user: null } };
+  if (!who?.user) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: cors });
   const live = Deno.env.get("C2B_EMAIL_MODE") === "live" && !!Deno.env.get("RESEND_API_KEY") && !!Deno.env.get("C2B_EMAIL_FROM");
 
   const { data: queued, error } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null).order("id").limit(50);

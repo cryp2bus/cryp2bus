@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, Percent, Receipt, ShieldCheck, Wallet, X } from 'lucide-react';
+import { ArrowLeftRight, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppFooter, AppLogo, Loading } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
@@ -12,6 +12,7 @@ const CLIENT_NAV = [
   { to: '/app/beneficiaries', label: 'Wallets & accounts', icon: Wallet },
   { to: '/app/requests', label: 'Requests', icon: ArrowLeftRight },
   { to: '/app/history', label: 'History', icon: Receipt },
+  { to: '/app/team', label: 'Team', icon: Users },
   { to: '/app/security', label: 'Security', icon: ShieldCheck },
 ];
 
@@ -20,6 +21,7 @@ const ADMIN_NAV = [
   { to: '/app/admin/companies', label: 'Companies / KYB', icon: ClipboardCheck },
   { to: '/app/admin/beneficiaries', label: 'Wallets & IBANs', icon: Wallet },
   { to: '/app/admin/requests', label: 'Requests', icon: ArrowLeftRight },
+  { to: '/app/admin/disputes', label: 'Disputes', icon: MessageSquareWarning },
   { to: '/app/admin/history', label: 'History & CSV', icon: Receipt },
   { to: '/app/admin/fees', label: 'Fees', icon: Percent },
   { to: '/app/admin/emails', label: 'Emails', icon: Mail },
@@ -43,11 +45,40 @@ export function RequireArea({ area }) {
   return <AppLayout nav={area === 'admin' ? ADMIN_NAV : CLIENT_NAV} admin={area === 'admin'} />;
 }
 
+const IDLE_ADMIN_MS = 15 * 60 * 1000;
+const IDLE_CLIENT_MS = 60 * 60 * 1000;
+export const IDLE_FLAG = 'c2b_idle_signout';
+
+/** Signs out after a period without input (shorter for the back office). Shared across tabs via localStorage. */
+function useIdleSignOut(limit, signOut) {
+  useEffect(() => {
+    const key = 'c2b_last_activity';
+    let last = 0;
+    const mark = () => {
+      const now = Date.now();
+      if (now - last > 5000) { last = now; try { localStorage.setItem(key, String(now)); } catch { /* ignore */ } }
+    };
+    mark();
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    const timer = setInterval(() => {
+      let seen = last;
+      try { seen = Math.max(seen, Number(localStorage.getItem(key)) || 0); } catch { /* ignore */ }
+      if (Date.now() - seen > limit) {
+        try { sessionStorage.setItem(IDLE_FLAG, '1'); } catch { /* ignore */ }
+        signOut();
+      }
+    }, 30000);
+    return () => { clearInterval(timer); events.forEach((e) => window.removeEventListener(e, mark)); };
+  }, [limit, signOut]);
+}
+
 function AppLayout({ nav, admin }) {
   const { user, signOut } = useAppAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
+  useIdleSignOut(admin ? IDLE_ADMIN_MS : IDLE_CLIENT_MS, signOut);
 
   const sidebar = (
     <div className="flex h-full flex-col gap-5">
