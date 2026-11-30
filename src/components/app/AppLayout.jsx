@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeftRight, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, Percent, Receipt, ShieldCheck, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppFooter, AppLogo, Loading } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
@@ -9,14 +9,20 @@ import { cn } from '@/lib/utils';
 const CLIENT_NAV = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/company', label: 'Company & KYB', icon: Building2 },
+  { to: '/app/beneficiaries', label: 'Wallets & accounts', icon: Wallet },
   { to: '/app/requests', label: 'Requests', icon: ArrowLeftRight },
+  { to: '/app/history', label: 'History', icon: Receipt },
   { to: '/app/security', label: 'Security', icon: ShieldCheck },
 ];
 
 const ADMIN_NAV = [
   { to: '/app/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/admin/companies', label: 'Companies / KYB', icon: ClipboardCheck },
+  { to: '/app/admin/beneficiaries', label: 'Wallets & IBANs', icon: Wallet },
   { to: '/app/admin/requests', label: 'Requests', icon: ArrowLeftRight },
+  { to: '/app/admin/history', label: 'History & CSV', icon: Receipt },
+  { to: '/app/admin/fees', label: 'Fees', icon: Percent },
+  { to: '/app/admin/emails', label: 'Emails', icon: Mail },
   { to: '/app/admin/audit', label: 'Audit log', icon: History },
   { to: '/app/admin/security', label: 'Security', icon: ShieldCheck },
 ];
