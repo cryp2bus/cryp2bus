@@ -1,5 +1,10 @@
 # Cryp2bus cabinet backend (Supabase)
 
+Dedicated project `cryp2bus` (ref `kcctcxoqtairukyjxblm`, eu-central-1). Website leads go to the private
+`cryp2bus.leads` table through the `cryp2bus-lead` edge function (JWT verification off, origin allowlist).
+The site build reads `VITE_C2B_SUPABASE_URL` / `VITE_C2B_SUPABASE_KEY` (repo variables, public values)
+and `VITE_LEADS_WEBHOOK_URL` (repo secret).
+
 `migrations/` holds the SQL for the client cabinet and back office at `/app`.
 All objects are prefixed `c2b_`. Access is enforced in Postgres:
 
@@ -11,7 +16,14 @@ All objects are prefixed `c2b_`. Access is enforced in Postgres:
   Executions need two different admins; nobody can act on a company they own.
 - Every status change is written to the append-only `c2b_audit_log`.
 
-Add an admin (after the person has signed up and confirmed the email):
+Admins are granted automatically: when an email listed in `c2b_admin_allowlist` confirms its account,
+a trigger adds it to `c2b_admins`. To add a future admin before they sign up:
+
+```sql
+insert into public.c2b_admin_allowlist (email) values ('name@company.com');
+```
+
+Or add an existing, confirmed user directly:
 
 ```sql
 insert into public.c2b_admins (user_id, email)

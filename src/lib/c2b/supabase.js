@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 
 // Public project URL and publishable key. Not secrets: access is enforced by RLS.
-const URL = import.meta.env.VITE_C2B_SUPABASE_URL || 'https://kdfplyggihegpxokxhxi.supabase.co';
-const KEY = import.meta.env.VITE_C2B_SUPABASE_KEY || 'sb_publishable_WeWkb6jW33GqHhMWB7oM1A_lcGbT1Z9';
+const URL = import.meta.env.VITE_C2B_SUPABASE_URL || 'https://kcctcxoqtairukyjxblm.supabase.co';
+const KEY = import.meta.env.VITE_C2B_SUPABASE_KEY || 'sb_publishable_Z5f_Rlb8UoQearftVJJVzQ_p-JXrrDy';
 
 export const supabase = createClient(URL, KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'c2b-app-auth' },
