@@ -54,3 +54,31 @@ The person is then asked to set up an authenticator app at the next sign-in.
   | `C2B_EMAIL_FROM` | e.g. `Cryp2bus <no-reply@cryp2bus.com>` |
 
   Deploy: `supabase functions deploy c2b-notify` (JWT verification on). The app calls it after each action.
+
+## Release 3: team, deal messages and disputes, reference rates, GDPR, hardening
+
+Migration `20261130170000_c2b_release3.sql`.
+
+- Internal helpers live in the `c2b_private` schema (not exposed through the API). Per-user rate limits
+  (`c2b_private.c2b_hit`) on invites, requests, beneficiaries, messages, disputes and exports.
+- Team: `c2b_members` with roles `admin` (profile, KYB, wallets, team, export), `trader` (requests, quotes,
+  messages, disputes) and `viewer` (read-only). Invites (`c2b_invite_member`, 7 days, bound to the invited email,
+  max 25 members) queue an `invite` email in `c2b_notifications`; the invitee signs up with that email and
+  accepts in the cabinet (`c2b_accept_invite`). One account belongs to one company; back-office admins cannot join.
+- Deal messages: `c2b_messages` via `c2b_post_message` (client admin/trader or a back-office admin who is not a member).
+  Email notifications never contain the message text.
+- Disputes: `c2b_disputes`, one active per deal (accepted, awaiting confirmation, or executed within 90 days).
+  One admin proposes the resolution, a different admin approves it (`c2b_admin_propose_resolution` /
+  `c2b_admin_decide_resolution`). Corrections and refunds are executed manually.
+- Reference rates: `c2b_rates`, refreshed every 15 minutes by the `c2b-cron` edge function from public market data
+  (Kraken public ticker, mid of bid/ask; GBP/CHF via ECB reference rates). Indicative only.
+- Retention (`pg_cron` job `c2b-retention`, daily 03:15 UTC, `c2b_private.c2b_retention_run`): pending requests and
+  expired quotes are closed automatically; cancelled requests and abandoned draft companies are deleted after 180 days;
+  executed/rejected deals, rejected companies and audit entries after 5 years (AML); emails after 90 days.
+  Storage files are queued and removed by `c2b-cron`.
+- GDPR: `c2b_export_company` (company admin, JSON), `c2b_admin_export_company` (audited) and
+  `c2b_request_erasure` (notifies admins; handled manually within one month).
+- `c2b-cron` (JWT verification off) requires the `x-c2b-cron` header: function secret `C2B_CRON_SECRET`,
+  same value in Vault as `c2b_cron_secret` (used by the `c2b-cron` pg_cron job, every 15 minutes).
+- `c2b-notify` additionally requires a signed-in user and only answers CORS for cryp2bus.com and local previews.
+- The cabinet signs out after 15 minutes without activity in the back office and 60 minutes for clients.
