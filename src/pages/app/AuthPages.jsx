@@ -1,0 +1,301 @@
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, TextInput } from '@/components/demo/Fields';
+import { AuthFrame, FormError, Notice } from '@/components/app/AppChrome';
+import { useAppAuth } from '@/components/app/AppAuth';
+import { appUrl, errorText, supabase } from '@/lib/c2b/supabase';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function passwordProblem(password) {
+  if (password.length < 12) return 'Use at least 12 characters.';
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) {
+    return 'Use upper and lower case letters and a number.';
+  }
+  return '';
+}
+
+export function homePath(auth) {
+  if (!auth.user) return '/app/login';
+  if (auth.mfa.needsChallenge || auth.mfa.mustEnroll) return '/app/mfa';
+  return auth.isAdmin ? '/app/admin' : '/app';
+}
+
+export function Login() {
+  const auth = useAppAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setError('');
+    if (!EMAIL_RE.test(email.trim()) || !password) return setError('Enter your work email and password.');
+    setPending(true);
+    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setPending(false);
+    if (err) setError(errorText(err));
+  };
+
+  return (
+    <AuthFrame
+      title="Sign in"
+      subtitle="Sign in to the Cryp2bus business cabinet."
+      footer={<p>New company? <Link className="text-electric hover:underline" to="/app/signup">Create an account</Link></p>}
+    >
+      <form className="space-y-4" noValidate onSubmit={submit}>
+        <FormError message={error} />
+        <Field id="email" label="Work email">
+          <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <Field id="password" label="Password">
+          <TextInput id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <div className="text-sm"><Link className="text-electric hover:underline" to="/app/forgot-password">Forgot password</Link></div>
+        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+export function Signup() {
+  const auth = useAppAuth();
+  const [form, setForm] = useState({ email: '', password: '', confirm: '', terms: false });
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const [pending, setPending] = useState(false);
+  if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const submit = async (event) => {
+    event.preventDefault();
+    const next = {};
+    if (!EMAIL_RE.test(form.email.trim())) next.email = 'Enter a valid work email.';
+    const pw = passwordProblem(form.password);
+    if (pw) next.password = pw;
+    if (form.confirm !== form.password) next.confirm = 'The passwords do not match.';
+    if (!form.terms) next.terms = 'Accept the Terms and confirm you have read the Privacy Notice.';
+    setErrors(next);
+    setError('');
+    if (Object.keys(next).length) return;
+    setPending(true);
+    const { data, error: err } = await supabase.auth.signUp({
+      email: form.email.trim(),
+      password: form.password,
+      options: { emailRedirectTo: appUrl('/app/login'), data: { terms_accepted_at: new Date().toISOString() } },
+    });
+    setPending(false);
+    if (err) return setError(errorText(err));
+    if (data.session) return; // auto-confirm projects sign in straight away
+    setSent(true);
+  };
+
+  if (sent) {
+    return (
+      <AuthFrame title="Check your email" subtitle={`We sent a confirmation link to ${form.email.trim()}. Open it to activate the account, then sign in.`}>
+        <Button asChild className="h-10 w-full"><Link to="/app/login">Go to sign in</Link></Button>
+      </AuthFrame>
+    );
+  }
+
+  return (
+    <AuthFrame
+      title="Create account"
+      subtitle="Open a business account. After email confirmation you complete the company profile (KYB)."
+      footer={<p>Already registered? <Link className="text-electric hover:underline" to="/app/login">Sign in</Link></p>}
+    >
+      <form className="space-y-4" noValidate onSubmit={submit}>
+        <FormError message={error} />
+        <Field id="email" label="Work email" error={errors.email}>
+          <TextInput id="email" type="email" autoComplete="email" value={form.email} error={errors.email} onChange={set('email')} />
+        </Field>
+        <Field id="password" label="Password" hint="At least 12 characters with upper and lower case letters and a number." error={errors.password}>
+          <TextInput id="password" type="password" autoComplete="new-password" value={form.password} error={errors.password} onChange={set('password')} />
+        </Field>
+        <Field id="confirm" label="Repeat password" error={errors.confirm}>
+          <TextInput id="confirm" type="password" autoComplete="new-password" value={form.confirm} error={errors.confirm} onChange={set('confirm')} />
+        </Field>
+        <div className="space-y-1">
+          <label className="flex items-start gap-3 text-sm leading-relaxed">
+            <Checkbox className="mt-0.5" checked={form.terms} onCheckedChange={(v) => setForm((f) => ({ ...f, terms: v === true }))} />
+            <span>
+              I act on behalf of a company, accept the <Link className="text-electric hover:underline" to="/legal/terms" target="_blank">Terms of Use</Link> and
+              have read the <Link className="text-electric hover:underline" to="/legal/privacy" target="_blank">Privacy Notice</Link>.
+            </span>
+          </label>
+          {errors.terms ? <p className="text-sm text-destructive" role="alert">{errors.terms}</p> : null}
+        </div>
+        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending}>{pending ? 'Creating…' : 'Create account'}</Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+export function ForgotPassword() {
+  const [email, setEmail] = useState('');
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!EMAIL_RE.test(email.trim())) return setError('Enter a valid work email.');
+    const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: appUrl('/app/reset-password') });
+    if (err && !/rate limit/i.test(err.message)) return setError(errorText(err));
+    setDone(true);
+  };
+  return (
+    <AuthFrame title="Reset password" subtitle="We will email you a link to set a new password.">
+      {done ? (
+        <Notice>If an account exists for this email, a reset link is on its way.</Notice>
+      ) : (
+        <form className="space-y-4" noValidate onSubmit={submit}>
+          <FormError message={error} />
+          <Field id="email" label="Work email">
+            <TextInput id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Button type="submit" className="h-10 w-full">Send link</Button>
+        </form>
+      )}
+      <p className="mt-4 text-sm"><Link className="text-electric hover:underline" to="/app/login">Back to sign in</Link></p>
+    </AuthFrame>
+  );
+}
+
+export function ResetPassword() {
+  const auth = useAppAuth();
+  const navigate = useNavigate();
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  if (!auth.loading && !auth.user) {
+    return (
+      <AuthFrame title="Link expired" subtitle="Request a new password reset link.">
+        <Button asChild className="w-full"><Link to="/app/forgot-password">Request a new link</Link></Button>
+      </AuthFrame>
+    );
+  }
+  const submit = async (event) => {
+    event.preventDefault();
+    const problem = passwordProblem(password);
+    if (problem) return setError(problem);
+    const { error: err } = await supabase.auth.updateUser({ password });
+    if (err) return setError(errorText(err));
+    auth.clearRecovery();
+    navigate(homePath(auth), { replace: true });
+  };
+  return (
+    <AuthFrame title="Set a new password">
+      <form className="space-y-4" noValidate onSubmit={submit}>
+        <FormError message={error} />
+        <Field id="password" label="New password" hint="At least 12 characters with upper and lower case letters and a number.">
+          <TextInput id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <Button type="submit" className="h-10 w-full">Save password</Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+/** TOTP enrolment: shared by the forced admin flow and the client Security page. */
+export function TotpEnroll({ onDone }) {
+  const [factor, setFactor] = useState(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      // Remove unfinished factors from earlier attempts.
+      const { data } = await supabase.auth.mfa.listFactors();
+      for (const f of data?.all ?? []) {
+        if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
+      }
+      const { data: enrolled, error: err } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Authenticator ${Date.now()}` });
+      if (!active) return;
+      if (err) setError(errorText(err));
+      else setFactor(enrolled);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const verify = async (event) => {
+    event.preventDefault();
+    setPending(true);
+    const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() });
+    setPending(false);
+    if (err) return setError('The code is not correct. Check the time on your phone and try again.');
+    onDone?.();
+  };
+
+  if (!factor) return error ? <FormError message={error} /> : <p className="text-sm text-muted-foreground">Preparing…</p>;
+  return (
+    <form className="space-y-4" onSubmit={verify}>
+      <FormError message={error} />
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>Open an authenticator app (Google Authenticator, 1Password, Authy).</li>
+        <li>Scan the QR code or enter the key manually.</li>
+        <li>Enter the 6-digit code from the app.</li>
+      </ol>
+      <div className="flex justify-center rounded-xl bg-white p-3">
+        <img src={factor.totp.qr_code} alt="QR code for the authenticator app" className="h-44 w-44" />
+      </div>
+      <p className="break-all text-center font-mono text-xs text-muted-foreground">{factor.totp.secret}</p>
+      <Field id="code" label="6-digit code">
+        <TextInput id="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+      </Field>
+      <Button type="submit" className="h-10 w-full" disabled={pending || code.length !== 6}>{pending ? 'Checking…' : 'Turn on two-factor sign-in'}</Button>
+    </form>
+  );
+}
+
+export function Mfa() {
+  const auth = useAppAuth();
+  const navigate = useNavigate();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  if (auth.loading) return null;
+  if (!auth.user) return <Navigate to="/app/login" replace />;
+  const finish = async () => {
+    await auth.refresh();
+    navigate(auth.isAdmin ? '/app/admin' : '/app', { replace: true });
+  };
+
+  if (auth.mfa.mustEnroll) {
+    return (
+      <AuthFrame title="Set up two-factor sign-in" subtitle="Back-office access requires a second factor. Set it up once on your phone.">
+        <TotpEnroll onDone={finish} />
+        <button type="button" className="mt-4 text-sm text-muted-foreground hover:text-foreground" onClick={auth.signOut}>Sign out</button>
+      </AuthFrame>
+    );
+  }
+  if (!auth.mfa.needsChallenge) return <Navigate to={homePath(auth)} replace />;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setPending(true);
+    const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: auth.factors[0].id, code: code.trim() });
+    setPending(false);
+    if (err) return setError('The code is not correct. Try the next code from the app.');
+    finish();
+  };
+  return (
+    <AuthFrame title="Two-factor sign-in" subtitle="Enter the 6-digit code from your authenticator app.">
+      <form className="space-y-4" onSubmit={submit}>
+        <FormError message={error} />
+        <Field id="code" label="6-digit code">
+          <TextInput id="code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+        <Button type="submit" className="h-10 w-full" disabled={pending || code.length !== 6}>{pending ? 'Checking…' : 'Continue'}</Button>
+      </form>
+      <button type="button" className="mt-4 text-sm text-muted-foreground hover:text-foreground" onClick={auth.signOut}>Sign out</button>
+    </AuthFrame>
+  );
+}

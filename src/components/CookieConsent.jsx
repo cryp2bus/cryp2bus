@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   OPEN_CONSENT_EVENT,
   clearAdvertisingCookies,
@@ -24,6 +24,9 @@ const buttonStyle = {
 
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
+  const { pathname } = useLocation();
+  // The client cabinet uses only strictly necessary storage (sign-in session), so no banner there.
+  const inCabinet = /^\/app(\/|$)/.test(pathname);
 
   useEffect(() => {
     if (!hasConsentChoice()) setVisible(true);
@@ -62,7 +65,7 @@ export default function CookieConsent() {
     }
   };
 
-  if (!visible) return null;
+  if (!visible || inCabinet) return null;
 
   return (
     <div
