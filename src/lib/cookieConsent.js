@@ -1,4 +1,4 @@
-export const CONSENT_KEY = 'cryptobus_cookie_consent';
+export const CONSENT_KEY = 'cryp2bus_cookie_consent';
 export const OPEN_CONSENT_EVENT = 'c2b:open-cookie-settings';
 
 /** Earlier builds stored "true" for Accept. Treat that as accepted. */

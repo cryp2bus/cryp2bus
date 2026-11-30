@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { BRAND, CONTACT_EMAIL, LEGAL, STATUS_META } from '@/lib/demo/config';
 
-const SITE_TITLE = 'Cryptobus — The B2B Crypto Exchange';
+const SITE_TITLE = 'Cryp2bus — Client access';
 
 export function usePageTitle(title) {
   useEffect(() => {

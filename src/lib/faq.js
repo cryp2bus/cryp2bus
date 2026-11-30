@@ -30,6 +30,10 @@ export const FAQS = [
     a: 'Crypto-asset prices are highly volatile and you can lose some or all of the value you hold or transfer. Crypto-assets are not covered by deposit guarantee or investor compensation schemes. Transfers on a blockchain usually cannot be reversed. See our Risk Disclosure.',
   },
   {
+    q: 'How are transactions executed?',
+    a: 'Every transaction is executed by our operations team, not automatically. When you confirm a transfer, it shows as pending until a team member has carried it out and marked it as executed. Execution can therefore take longer than on an automated exchange, especially outside business hours.',
+  },
+  {
     q: 'Do you handle larger trades?',
     a: 'Yes. Onboarded companies can request an individual OTC quote.',
   },
