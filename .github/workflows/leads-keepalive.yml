@@ -1,7 +1,7 @@
 name: Leads endpoint health check
 
 # Daily GET to the lead intake function. Fails loudly if the endpoint is down,
-# and keeps the free Supabase project from pausing for inactivity.
+# and confirms the dedicated Cryp2bus Supabase project answers.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -17,4 +17,4 @@ jobs:
       - name: Ping lead intake
         run: |
           curl -fsS --retry 3 --retry-delay 20 -H "Origin: https://cryp2bus.com" \
-            https://kdfplyggihegpxokxhxi.supabase.co/functions/v1/cryp2bus-lead | grep -q '"result":"ok"'
+            https://kcctcxoqtairukyjxblm.supabase.co/functions/v1/cryp2bus-lead | grep -q '"result":"ok"'

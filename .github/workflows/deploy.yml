@@ -33,6 +33,8 @@ jobs:
         env:
           VITE_BASE: ${{ vars.VITE_BASE || '/' }}
           VITE_LEADS_WEBHOOK_URL: ${{ secrets.VITE_LEADS_WEBHOOK_URL }}
+          VITE_C2B_SUPABASE_URL: ${{ vars.VITE_C2B_SUPABASE_URL }}
+          VITE_C2B_SUPABASE_KEY: ${{ vars.VITE_C2B_SUPABASE_KEY }}
           VITE_PROJECT_NAME: cryp2bus
       - name: SPA 404 fallback
         run: cp dist/index.html dist/404.html
