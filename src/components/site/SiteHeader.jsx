@@ -12,7 +12,7 @@ const NAV = [
   { label: 'Markets', to: '/markets' },
   { label: 'How It Works', to: '/how-it-works' },
   { label: 'Pricing', to: '/pricing' },
-  { label: 'Security', to: '/security' },
+  { label: 'Compliance', to: '/security' },
   { label: 'About', to: '/about' },
   { label: 'Blog', to: '/blog' },
   { label: 'FAQ', to: '/faq' },
@@ -24,12 +24,12 @@ export default function SiteHeader() {
   const { openLeadModal } = useLeadModal();
 
   const openAccount = () => {
-    openLeadModal({ source: 'header-open-account', title: 'Open Business Account' });
+    openLeadModal({ source: 'header-apply' });
     setOpen(false);
   };
 
   const contact = () => {
-    openLeadModal({ source: 'header-contact', title: 'Contact Cryptobus' });
+    openLeadModal({ source: 'header-contact', title: 'Contact Cryp2bus' });
     setOpen(false);
   };
 
@@ -69,8 +69,8 @@ export default function SiteHeader() {
               className="bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
               onClick={openAccount}
             >
-              <span className="hidden lg:inline">Open Business Account</span>
-              <span className="lg:hidden">Open Account</span>
+              <span className="hidden lg:inline">Apply for an account</span>
+              <span className="lg:hidden">Apply</span>
             </Button>
             <button
               className="xl:hidden p-2 text-foreground"
@@ -109,7 +109,7 @@ export default function SiteHeader() {
                 Contact
               </Button>
               <Button className="w-full bg-electric text-graphite font-semibold" onClick={openAccount}>
-                Open Business Account
+                Apply for an account
               </Button>
             </div>
           </div>

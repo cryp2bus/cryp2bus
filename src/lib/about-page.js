@@ -7,7 +7,7 @@ export const ABOUT_PAGE = {
   problemTitle: 'The problem we solve',
   problem: [
     'Traditional crypto platforms are primarily designed around retail traders or institutional investors. Businesses often face a different problem: they need to acquire digital assets or execute legitimate commercial settlements while navigating banking, compliance and operational complexity.',
-    'Cryptobus creates a dedicated B2B transaction layer designed around corporate workflows — making it simple to buy crypto, pay invoices, and settle globally through one compliant business account.',
+    'Cryp2bus is built around corporate workflows: buying and selling crypto for a company, settling supplier invoices and larger OTC trades, with KYB and compliance checks before any transaction.',
   ],
   licensingTitle: 'Company & licensing',
   licensingIntro: OPERATOR_STATEMENT,
@@ -18,22 +18,21 @@ export const ABOUT_PAGE = {
     },
     {
       title: 'Our Infrastructure',
-      body: 'A secure settlement infrastructure connecting fiat and digital assets for businesses.',
+      body: 'Services are provided by the operator under a white-label agreement with a MiCA-authorised crypto-asset service provider, as described above.',
     },
     {
       title: 'Our Approach to Compliance',
-      body: 'KYB, AML, sanctions screening, and transaction monitoring embedded into every flow.',
+      body: 'KYB, identity checks of directors and beneficial owners, and sanctions screening before any transaction.',
     },
     {
-      title: 'Global Coverage',
-      body: 'Cross-border business transactions, subject to regulatory and compliance requirements.',
+      title: 'Who we serve',
+      body: 'Companies registered in the EU/EEA, subject to regulatory requirements and the outcome of our checks.',
     },
     {
       title: 'Contact',
       body: `Email ${COMPANY.email} or call ${COMPANY.phoneDisplay}. You can also use the request form on this website.`,
     },
   ],
-  leadershipTitle: 'Leadership',
-  leadership:
-    'Leadership profiles, roles, and LinkedIn links will be published here soon. Content is being prepared and will appear on this page once confirmed.',
+  leadershipTitle: '',
+  leadership: '',
 };

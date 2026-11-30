@@ -74,10 +74,9 @@ const baseSvg = Buffer.from(`
     <circle cx="840" cy="320" r="3"/><circle cx="1060" cy="360" r="3"/>
     <circle cx="880" cy="460" r="3"/><circle cx="1100" cy="490" r="3"/>
   </g>
-  <text x="72" y="268" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#ebf0f8">CRYPTO</text>
-  <text x="358" y="268" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#3d82f6">BUS</text>
+  <text x="72" y="268" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#ebf0f8">CRYP2<tspan fill="#3d82f6">BUS</tspan></text>
   <text x="72" y="330" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="500" fill="#ebf0f8">Pay an invoice. Get crypto.</text>
-  <text x="72" y="390" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#8c98aa">B2B Crypto Exchange  ·  0.5%</text>
+  <text x="72" y="390" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#8c98aa">Crypto services for businesses  ·  KYB required</text>
 </svg>
 `);
 

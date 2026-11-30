@@ -2,35 +2,35 @@ import { OPERATOR_STATEMENT } from './company.js';
 
 export const FAQS = [
   {
-    q: 'What is Cryptobus?',
-    a: `${OPERATOR_STATEMENT} Cryp2bus is a B2B crypto exchange and settlement platform built for businesses that need to buy crypto, pay commercial invoices, or execute international settlements.`,
+    q: 'What is Cryp2bus?',
+    a: `Cryp2bus offers crypto services for businesses: buying and selling crypto, settling supplier invoices and OTC quotes. ${OPERATOR_STATEMENT}`,
   },
   {
-    q: 'What is the transaction fee?',
-    a: '0.5% per transaction. Simple, transparent pricing with no hidden fees.',
+    q: 'What does it cost?',
+    a: 'The service fee starts from 0.5% per transaction. The final fee depends on asset, volume and settlement method. Exchange rate spread and blockchain network or bank fees may apply. All costs are shown in your quote and agreement before you trade.',
   },
   {
-    q: 'Who can open an account?',
-    a: 'Corporate clients. Every business completes KYB verification, and directors and UBOs complete required identity checks.',
+    q: 'Who can apply?',
+    a: 'Companies registered in the EU/EEA. Every company completes KYB, and directors and beneficial owners complete identity checks. We do not serve retail customers. We do not onboard customers residing in the United States, do not provide services to UK citizens, and do not accept companies from high-risk third countries or sanctioned persons.',
   },
   {
-    q: 'How do I buy crypto?',
-    a: 'Open an account, complete KYB, select your currency and crypto asset, receive a live quote, transfer funds, and receive crypto to your approved wallet.',
+    q: 'How do I start?',
+    a: 'Submit the application form. Our team reviews it and contacts you by email. After KYB and a signed agreement you can request quotes. Submitting an application does not open an account.',
   },
   {
-    q: 'How do invoice payments work?',
-    a: 'Upload your invoice, enter beneficiary details, choose a settlement method, and Cryptobus performs compliance checks before executing the approved settlement.',
+    q: 'How do invoice settlements work?',
+    a: 'After onboarding, you send us the commercial invoice and beneficiary details. We check the payer, beneficiary, invoice and purpose of payment, then quote the settlement method and costs before anything is executed.',
   },
   {
-    q: 'Is Cryptobus licensed or regulated?',
-    a: `${OPERATOR_STATEMENT} Availability of services remains subject to KYB/AML and jurisdictional requirements.`,
+    q: 'Is Cryp2bus regulated?',
+    a: `${OPERATOR_STATEMENT} Availability of services depends on KYB/AML checks and on the regulatory requirements in your country.`,
   },
   {
-    q: 'Which countries are supported?',
-    a: 'Availability depends on regulatory and compliance requirements. See our Global Coverage section for supported, restricted, and coming-soon jurisdictions.',
+    q: 'What are the risks?',
+    a: 'Crypto-asset prices are highly volatile and you can lose some or all of the value you hold or transfer. Crypto-assets are not covered by deposit guarantee or investor compensation schemes. Transfers on a blockchain usually cannot be reversed. See our Risk Disclosure.',
   },
   {
-    q: 'Do you support large OTC transactions?',
-    a: 'Yes. Our OTC desk handles large corporate crypto transactions with tailored quotes and settlement.',
+    q: 'Do you handle larger trades?',
+    a: 'Yes. Onboarded companies can request an individual OTC quote.',
   },
 ];

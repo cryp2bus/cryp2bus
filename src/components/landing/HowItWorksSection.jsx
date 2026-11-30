@@ -3,22 +3,21 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, Upload, FileCheck2, Wallet, ShieldCheck, Banknote, FileDown } from "lucide-react";
 
 const BUY_STEPS = [
-  { icon: Banknote, text: "Open your Cryptobus Business Account" },
-  { icon: ShieldCheck, text: "Complete KYB verification" },
-  { icon: Wallet, text: "Select currency and crypto asset" },
-  { icon: FileCheck2, text: "Receive a live quote" },
-  { icon: Banknote, text: "Transfer funds" },
-  { icon: Wallet, text: "Receive crypto to your approved wallet" }
+  { icon: Banknote, text: "Apply online for a business account" },
+  { icon: ShieldCheck, text: "Complete KYB for the company, its directors and beneficial owners" },
+  { icon: FileCheck2, text: "Sign the client agreement" },
+  { icon: Wallet, text: "Request a quote for the asset and amount you need" },
+  { icon: Banknote, text: "Accept the quote and transfer funds" },
+  { icon: Wallet, text: "Receive crypto to your verified wallet" }
 ];
 
 const INVOICE_STEPS = [
-  { icon: Upload, text: "Upload your commercial invoice" },
-  { icon: FileCheck2, text: "Enter beneficiary information" },
-  { icon: Wallet, text: "Select settlement method" },
-  { icon: ShieldCheck, text: "Cryptobus performs compliance checks" },
+  { icon: Banknote, text: "Apply online and complete KYB" },
+  { icon: Upload, text: "Send us the commercial invoice and beneficiary details" },
+  { icon: ShieldCheck, text: "We check the payer, beneficiary, invoice and purpose of payment" },
+  { icon: FileCheck2, text: "Receive a quote with the settlement method and all costs" },
   { icon: Banknote, text: "Fund the transaction" },
-  { icon: FileCheck2, text: "Cryptobus executes the approved settlement" },
-  { icon: FileDown, text: "Download transaction confirmation" }
+  { icon: FileDown, text: "Settlement is executed and you receive a confirmation" }
 ];
 
 export default function HowItWorksSection() {
@@ -30,8 +29,8 @@ export default function HowItWorksSection() {
           <h2 className="font-display text-3xl sm:text-4xl font-bold">Corporate Crypto Without the Complexity</h2>
         </div>
         <div className="grid lg:grid-cols-2 gap-6">
-          <FlowCard title="Buy Crypto" steps={BUY_STEPS} cta="Buy Crypto" to="/exchange" accent="electric" />
-          <FlowCard title="Pay an Invoice" steps={INVOICE_STEPS} cta="Pay an Invoice" to="/invoice-payments" accent="teal" />
+          <FlowCard title="Buy or Sell Crypto" steps={BUY_STEPS} cta="Learn more" to="/exchange" accent="electric" />
+          <FlowCard title="Pay an Invoice" steps={INVOICE_STEPS} cta="Learn more" to="/invoice-payments" accent="teal" />
         </div>
       </div>
     </section>
