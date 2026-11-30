@@ -7,7 +7,9 @@ export const COMPANY_STATUS = {
 };
 
 export const REQUEST_STATUS = {
-  pending: { label: 'Pending', tone: 'amber' },
+  pending: { label: 'Waiting for quote', tone: 'amber' },
+  quoted: { label: 'Quote ready', tone: 'blue' },
+  accepted: { label: 'Accepted', tone: 'blue' },
   awaiting_confirmation: { label: 'Processing', tone: 'blue' },
   executed: { label: 'Executed', tone: 'green' },
   rejected: { label: 'Rejected', tone: 'red' },
@@ -16,13 +18,23 @@ export const REQUEST_STATUS = {
 
 export const ADMIN_REQUEST_STATUS = {
   ...REQUEST_STATUS,
+  pending: { label: 'To quote', tone: 'amber' },
+  quoted: { label: 'Quoted', tone: 'muted' },
+  accepted: { label: 'To execute', tone: 'amber' },
   awaiting_confirmation: { label: 'Needs 2nd admin', tone: 'blue' },
 };
 
+export const BENEFICIARY_STATUS = {
+  pending: { label: 'In review', tone: 'amber' },
+  approved: { label: 'Approved', tone: 'green' },
+  rejected: { label: 'Not approved', tone: 'red' },
+  archived: { label: 'Archived', tone: 'muted' },
+};
+
 export const REQUEST_KINDS = {
-  buy: { label: 'Buy crypto', destination: 'Receiving wallet address', destinationHint: 'Your company wallet that will receive the crypto.' },
-  sell: { label: 'Sell crypto', destination: 'Company IBAN for the payout', destinationHint: 'An account in the name of your company.' },
-  payment: { label: 'Pay a supplier', destination: 'Beneficiary wallet address or IBAN', destinationHint: 'Where the payment should be sent.' },
+  buy: { label: 'Buy crypto', destination: 'Receiving wallet', destinationHint: 'Approved wallet that receives the crypto.', kinds: ['wallet'] },
+  sell: { label: 'Sell crypto', destination: 'Payout bank account', destinationHint: 'Approved company account that receives the payout.', kinds: ['iban'] },
+  payment: { label: 'Pay a supplier invoice', destination: 'Supplier wallet or bank account', destinationHint: 'Approved beneficiary named on the invoice.', kinds: ['wallet', 'iban'] },
 };
 
 export const ASSETS = ['USDT', 'USDC', 'BTC', 'ETH'];
@@ -57,3 +69,90 @@ export function pairLabel(request) {
   if (request.kind === 'sell') return `${request.asset} → ${request.fiat}`;
   return `${request.fiat} → ${request.asset}`;
 }
+
+/** Mirrors public.c2b_quote_numbers in SQL (preview only; the database computes the real quote). */
+export function quoteNumbers({ kind, amount, unit, rate, feePct, spreadPct }) {
+  const f = feePct / 100;
+  const s = spreadPct / 100;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const r8 = (n) => Math.round(n * 1e8) / 1e8;
+  const price = kind === 'sell' || kind === 'payout' ? rate * (1 - s) : rate * (1 + s);
+  if (!(price > 0) || !(amount > 0)) return null;
+  if (kind === 'payout') {
+    const fiat = r2(amount);
+    const fee = r2(fiat * f);
+    const total = r2(fiat + fee);
+    return { price, asset: r8(total / price), fiat, fee, total };
+  }
+  if (unit === 'asset') {
+    const fiat = r2(amount * price);
+    const fee = r2(fiat * f);
+    return { price, asset: amount, fiat, fee, total: kind === 'sell' ? r2(fiat - fee) : r2(fiat + fee) };
+  }
+  if (kind === 'sell') {
+    const fiat = r2(amount);
+    const fee = r2(fiat * f);
+    return { price, asset: r8(amount / price), fiat, fee, total: r2(fiat - fee) };
+  }
+  const total = r2(amount);
+  const fiat = r2(amount / (1 + f));
+  return { price, asset: r8(fiat / price), fiat, fee: r2(total - fiat), total };
+}
+
+export function money(n, cur) {
+  if (n === null || n === undefined) return '—';
+  return `${Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+}
+
+export function crypto8(n, asset) {
+  if (n === null || n === undefined) return '—';
+  return `${Number(n).toLocaleString('en-GB', { maximumFractionDigits: 8 })} ${asset}`;
+}
+
+export function beneficiaryLine(b) {
+  if (!b) return '—';
+  return b.kind === 'iban' ? `${b.label} · ${b.iban.replace(/(.{4})/g, '$1 ').trim()}` : `${b.label} · ${b.network} · ${b.address}`;
+}
+
+function csvCell(value) {
+  let v = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; // no formula injection in spreadsheets
+  return /[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+export function downloadCsv(filename, header, rows) {
+  const text = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const CSV_HEADER = ['Reference', 'Created (UTC)', 'Type', 'Status', 'Crypto', 'Currency', 'Requested amount', 'Requested in', 'Rate', 'Fee %', 'Spread %',
+  'Crypto amount', 'Fiat amount', 'Fee', 'Total fiat', 'Beneficiary', 'Destination', 'Network', 'Invoice no.', 'Transaction reference', 'Executed (UTC)'];
+
+export function csvRow(r, company) {
+  return [r.ref, r.created_at, REQUEST_KINDS[r.kind]?.label ?? r.kind, r.status, r.asset, r.fiat, r.amount, r.amount_unit === 'asset' ? r.asset : r.fiat,
+    r.quote_rate, r.quote_fee_pct, r.quote_spread_pct, r.quote_asset_amount, r.quote_fiat_amount, r.quote_fee_amount, r.quote_total_fiat,
+    r.beneficiary, r.destination, r.network, r.invoice_number, r.tx_reference, r.confirmed_at, ...(company !== undefined ? [company] : [])];
+}
+
+/** buy | sell | payout (supplier paid to a bank account: client sends crypto, supplier gets the invoice amount). */
+export function quoteMode(r) {
+  return r.kind === 'payment' && !r.network ? 'payout' : r.kind === 'payment' ? 'buy' : r.kind;
+}
+
+export function quoteLines(r, q) {
+  const mode = quoteMode(r);
+  const asset = crypto8(q.asset, r.asset);
+  if (mode === 'sell') return [['You send', asset], ['Fee', money(q.fee, r.fiat)], ['You receive', money(q.total, r.fiat), true]];
+  if (mode === 'payout') return [['You send', asset], ['Supplier receives', money(q.fiat, r.fiat)], ['Fee', money(q.fee, r.fiat)], ['Total cost', money(q.total, r.fiat), true]];
+  return [[r.kind === 'payment' ? 'Supplier receives' : 'You receive', asset], ['Fee', money(q.fee, r.fiat)], ['You pay', money(q.total, r.fiat), true]];
+}
+
+export const adminLabel = (label) => ({ 'You send': 'client sends', 'You receive': 'client receives', 'You pay': 'client pays' }[label] || label);

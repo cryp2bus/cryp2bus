@@ -2,19 +2,19 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ExternalLink, FileText, Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CountryOptions, Field, SelectInput, TextArea, TextInput } from '@/components/demo/Fields';
+import { CountryOptions, Field, SelectInput, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import { TotpEnroll } from '@/pages/app/AuthPages';
 import { BUSINESS_TYPES, MONTHLY_VOLUMES } from '@/lib/demo/config';
 import {
-  ASSETS, COMPANY_STATUS, FIAT, KYB_DOCUMENTS, NETWORKS, REQUEST_KINDS, REQUEST_STATUS, REQUIRED_DOC_IDS,
-  formatAmount, formatDate, pairLabel,
+  COMPANY_STATUS, KYB_DOCUMENTS, REQUEST_KINDS, REQUEST_STATUS, REQUIRED_DOC_IDS,
+  formatAmount, formatDate, money, pairLabel,
 } from '@/lib/c2b/config';
-import { ALLOWED_MIME, errorText, KYB_BUCKET, MAX_FILE_BYTES, supabase } from '@/lib/c2b/supabase';
+import { ALLOWED_MIME, errorText, kickNotify, KYB_BUCKET, MAX_FILE_BYTES, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
 
-function useCompany() {
+export function useCompany() {
   return useLoad(async () => {
     const company = must(await supabase.from('c2b_companies').select('*').maybeSingle());
     const documents = company
@@ -24,7 +24,7 @@ function useCompany() {
   });
 }
 
-function useRequests(limit) {
+export function useRequests(limit) {
   return useLoad(async () => {
     let q = supabase.from('c2b_requests').select('*').order('created_at', { ascending: false });
     if (limit) q = q.limit(limit);
@@ -86,7 +86,7 @@ export function ClientOverview() {
           title="Recent requests"
           action={status === 'approved' ? <Button asChild size="sm"><Link to="/app/requests?new=1"><Plus className="h-4 w-4" />New</Link></Button> : null}
         >
-          {r.loading ? <Loading /> : <RequestList rows={r.data ?? []} compact />}
+          {r.loading && !r.data ? <Loading /> : <RequestList rows={r.data ?? []} compact />}
         </Card>
       </div>
     </>
@@ -153,10 +153,10 @@ function CompanyForm({ company, onSaved }) {
   );
 }
 
-export async function openSigned(path) {
+export async function openSigned(path, bucket = KYB_BUCKET) {
   const win = window.open('', '_blank');
   if (win) win.opener = null;
-  const { data, error } = await supabase.storage.from(KYB_BUCKET).createSignedUrl(path, 60);
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60);
   if (error) {
     win?.close();
     throw error;
@@ -262,6 +262,7 @@ export function ClientCompany() {
     const { error } = await supabase.rpc('c2b_submit_company');
     setSubmitting(false);
     if (error) return setSubmitError(errorText(error));
+    kickNotify();
     c.reload();
   };
 
@@ -323,12 +324,13 @@ export function RequestList({ rows, compact, onCancel }) {
             </div>
             <div className="flex items-center gap-2">
               <Badge meta={REQUEST_STATUS[r.status]} />
-              {onCancel && r.status === 'pending' ? <Button size="sm" variant="ghost" onClick={() => onCancel(r)}>Cancel</Button> : null}
+              {onCancel && ['pending', 'quoted'].includes(r.status) ? <Button size="sm" variant="ghost" onClick={() => onCancel(r)}>Cancel</Button> : null}
             </div>
           </div>
           {!compact ? (
             <div className="mt-2 space-y-1 text-xs text-muted-foreground">
               <p className="break-all">To: {r.destination}{r.network ? ` (${r.network})` : ''}{r.beneficiary ? ` · ${r.beneficiary}` : ''}</p>
+              {r.status === 'quoted' ? <p className="text-electric">Quote: {money(r.quote_total_fiat, r.fiat)} · valid until {formatDate(r.quote_valid_until)}</p> : null}
               {r.status === 'executed' && r.tx_reference ? <p className="break-all text-success">Executed {formatDate(r.confirmed_at)} · Ref {r.tx_reference}</p> : null}
               {r.status === 'rejected' && r.reject_reason ? <p className="text-destructive">Reason: {r.reject_reason}</p> : null}
             </div>
@@ -336,107 +338,6 @@ export function RequestList({ rows, compact, onCancel }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-const EMPTY_REQUEST = { kind: 'buy', asset: 'USDT', fiat: 'EUR', amount: '', amount_unit: 'fiat', destination: '', network: '', beneficiary: '', note: '' };
-
-function NewRequest({ onCreated, onClose }) {
-  const [form, setForm] = useState(EMPTY_REQUEST);
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const kind = REQUEST_KINDS[form.kind];
-  const needsNetwork = form.kind !== 'sell';
-  const submit = async (event) => {
-    event.preventDefault();
-    setError('');
-    const amount = Number(String(form.amount).replace(',', '.'));
-    if (!(amount > 0)) return setError('Enter an amount greater than zero.');
-    if (form.destination.trim().length < 5) return setError(`Enter the ${kind.destination.toLowerCase()}.`);
-    if (needsNetwork && !form.network && form.kind === 'buy') return setError('Choose the network of the receiving wallet.');
-    setPending(true);
-    const { error: err } = await supabase.rpc('c2b_create_request', {
-      p_kind: form.kind, p_asset: form.asset, p_fiat: form.fiat, p_amount: amount, p_amount_unit: form.amount_unit,
-      p_destination: form.destination, p_network: needsNetwork ? form.network : '', p_beneficiary: form.beneficiary, p_note: form.note,
-    });
-    setPending(false);
-    if (err) return setError(errorText(err));
-    onCreated();
-  };
-  return (
-    <Card title="New request" action={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
-      <form className="space-y-4" noValidate onSubmit={submit}>
-        <FormError message={error} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="kind" label="Type">
-            <SelectInput id="kind" value={form.kind} onChange={set('kind')}>
-              {Object.entries(REQUEST_KINDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </SelectInput>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="asset" label="Crypto"><SelectInput id="asset" value={form.asset} onChange={set('asset')}>{ASSETS.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
-            <Field id="fiat" label="Currency"><SelectInput id="fiat" value={form.fiat} onChange={set('fiat')}>{FIAT.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
-          </div>
-          <div className="grid grid-cols-[1fr_auto] gap-3">
-            <Field id="amount" label="Amount"><TextInput id="amount" inputMode="decimal" value={form.amount} onChange={set('amount')} /></Field>
-            <Field id="amount_unit" label="In">
-              <SelectInput id="amount_unit" value={form.amount_unit} onChange={set('amount_unit')}>
-                <option value="fiat">{form.fiat}</option><option value="asset">{form.asset}</option>
-              </SelectInput>
-            </Field>
-          </div>
-          {needsNetwork ? (
-            <Field id="network" label="Network">
-              <SelectInput id="network" value={form.network} onChange={set('network')}><option value="">Select…</option>{NETWORKS.map((n) => <option key={n}>{n}</option>)}</SelectInput>
-            </Field>
-          ) : <div className="hidden sm:block" />}
-          <div className="sm:col-span-2">
-            <Field id="destination" label={kind.destination} hint={kind.destinationHint}><TextInput id="destination" value={form.destination} onChange={set('destination')} /></Field>
-          </div>
-          {form.kind === 'payment' ? (
-            <div className="sm:col-span-2">
-              <Field id="beneficiary" label="Beneficiary name"><TextInput id="beneficiary" value={form.beneficiary} onChange={set('beneficiary')} /></Field>
-            </div>
-          ) : null}
-          <div className="sm:col-span-2">
-            <Field id="note" label="Comment or invoice reference (optional)"><TextArea id="note" className="min-h-20" value={form.note} onChange={set('note')} /></Field>
-          </div>
-        </div>
-        <Notice tone="muted">
-          The request is not executed automatically. Our team confirms the final rate and fee (from 0.5%, plus spread), sends payment instructions if needed,
-          carries out the transfer and marks the request as executed.
-        </Notice>
-        <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Send request'}</Button>
-      </form>
-    </Card>
-  );
-}
-
-export function ClientRequests() {
-  const c = useCompany();
-  const r = useRequests();
-  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('new') === '1');
-  const [error, setError] = useState('');
-  const approved = c.data?.company?.status === 'approved';
-  const cancel = async (req) => {
-    if (!window.confirm(`Cancel request ${req.ref}?`)) return;
-    const { error: err } = await supabase.rpc('c2b_cancel_request', { p_request: req.id });
-    if (err) setError(errorText(err));
-    r.reload();
-  };
-  return (
-    <>
-      <PageHeading
-        title="Requests"
-        subtitle="Deal and payment requests. Each one stays pending until our team executes it."
-        action={approved && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />New request</Button> : null}
-      />
-      {!c.loading && !approved ? <Notice tone="amber">Requests become available after the company is approved. <Link className="underline" to="/app/company">Open onboarding</Link></Notice> : null}
-      {open && approved ? <NewRequest onClose={() => setOpen(false)} onCreated={() => { setOpen(false); r.reload(); }} /> : null}
-      <FormError message={error} />
-      <Card>{r.loading ? <Loading /> : <RequestList rows={r.data ?? []} onCancel={cancel} />}</Card>
-    </>
   );
 }
 

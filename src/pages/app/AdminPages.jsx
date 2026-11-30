@@ -6,8 +6,13 @@ import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Field
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import { openSigned } from '@/pages/app/ClientPages';
-import { ADMIN_REQUEST_STATUS, COMPANY_STATUS, KYB_DOCUMENTS, REQUEST_KINDS, formatAmount, formatDate, pairLabel } from '@/lib/c2b/config';
-import { errorText, supabase } from '@/lib/c2b/supabase';
+import {
+  ADMIN_REQUEST_STATUS, BENEFICIARY_STATUS, COMPANY_STATUS, CSV_HEADER, KYB_DOCUMENTS, REQUEST_KINDS,
+  csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, adminLabel, quoteLines, quoteMode, quoteNumbers,
+} from '@/lib/c2b/config';
+import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
+import { HistoryTable, useHistoryFilter } from '@/pages/app/ClientMoney';
+import { Download } from 'lucide-react';
 
 function useAdmins() {
   return useLoad(async () => {
@@ -28,25 +33,26 @@ function Stat({ label, value, to }) {
 export function AdminOverview() {
   const d = useLoad(async () => {
     const count = async (table, col, val) => (await supabase.from(table).select('id', { count: 'exact', head: true }).eq(col, val)).count;
-    return {
-      submitted: await count('c2b_companies', 'status', 'submitted'),
-      pending: await count('c2b_requests', 'status', 'pending'),
-      confirm: await count('c2b_requests', 'status', 'awaiting_confirmation'),
-      approved: await count('c2b_companies', 'status', 'approved'),
-    };
+    const [submitted, pending, accepted, confirm, beneficiaries, fees] = await Promise.all([
+      count('c2b_companies', 'status', 'submitted'), count('c2b_requests', 'status', 'pending'), count('c2b_requests', 'status', 'accepted'),
+      count('c2b_requests', 'status', 'awaiting_confirmation'), count('c2b_beneficiaries', 'status', 'pending'), count('c2b_fee_changes', 'status', 'pending'),
+    ]);
+    return { submitted, pending, accepted, confirm, beneficiaries, fees };
   });
   return (
     <>
       <PageHeading title="Back office" subtitle="KYB reviews and manual execution of client requests. Every action is recorded in the audit log." />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Applications to review" value={d.data?.submitted} to="/app/admin/companies?status=submitted" />
-        <Stat label="Pending requests" value={d.data?.pending} to="/app/admin/requests?status=pending" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Stat label="KYB to review" value={d.data?.submitted} to="/app/admin/companies?status=submitted" />
+        <Stat label="Wallets & IBANs to review" value={d.data?.beneficiaries} to="/app/admin/beneficiaries?status=pending" />
+        <Stat label="Requests to quote" value={d.data?.pending} to="/app/admin/requests?status=pending" />
+        <Stat label="Accepted, to execute" value={d.data?.accepted} to="/app/admin/requests?status=accepted" />
         <Stat label="Waiting for 2nd admin" value={d.data?.confirm} to="/app/admin/requests?status=awaiting_confirmation" />
-        <Stat label="Approved companies" value={d.data?.approved} to="/app/admin/companies?status=approved" />
+        <Stat label="Fee change to approve" value={d.data?.fees} to="/app/admin/fees" />
       </div>
       <Notice tone="muted">
-        Execution rule: one admin records the manual transaction with its reference, a second admin checks it and confirms. Nobody can review or execute for a
-        company they own.
+        Four-eyes rules: one admin records a manual transaction and a different admin confirms it; fee changes need a second admin; nobody reviews or executes
+        for their own company or approves details they entered.
       </Notice>
     </>
   );
@@ -82,7 +88,7 @@ export function AdminCompanies() {
         }
       />
       <Card>
-        {list.loading ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
+        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
           <p className="text-sm text-muted-foreground">Nothing here.</p>
         ) : (
           <ul className="divide-y divide-border">
@@ -129,6 +135,7 @@ export function AdminCompany() {
     const { error: err } = await supabase.rpc('c2b_admin_review_company', { p_company: company.id, p_decision: decision, p_reason: reason.trim() || null });
     setPending(false);
     if (err) return setError(errorText(err));
+    kickNotify();
     setReason('');
     d.reload();
   };
@@ -206,7 +213,50 @@ export function AdminCompany() {
   );
 }
 
-function RequestActions({ request, me, adminEmails, onDone }) {
+function QuoteForm({ request, fees, onDone }) {
+  const [rate, setRate] = useState('');
+  const [fee, setFee] = useState(String(fees?.default_fee_pct ?? 0.5));
+  const [spread, setSpread] = useState(String(fees?.default_spread_pct ?? 0));
+  const [valid, setValid] = useState(String(fees?.quote_validity_minutes ?? 30));
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const num = (v) => Number(String(v).replace(',', '.'));
+  const preview = quoteNumbers({ kind: quoteMode(request), amount: Number(request.amount), unit: request.amount_unit, rate: num(rate), feePct: num(fee), spreadPct: num(spread) });
+  const submit = async () => {
+    setError('');
+    if (!(num(rate) > 0)) return setError(`Enter the ${request.fiat} rate for 1 ${request.asset}.`);
+    if (num(fee) < Number(fees?.min_fee_pct ?? 0.5)) return setError(`The fee cannot be below ${Number(fees?.min_fee_pct ?? 0.5)}%.`);
+    if (!window.confirm(`Send the quote for ${request.ref}: total ${money(preview.total, request.fiat)}?`)) return;
+    setPending(true);
+    const { error: err } = await supabase.rpc('c2b_admin_quote_request', { p_request: request.id, p_rate: num(rate), p_fee_pct: num(fee), p_spread_pct: num(spread), p_valid_minutes: Math.round(num(valid)) });
+    setPending(false);
+    if (err) return setError(errorText(err));
+    kickNotify();
+    onDone();
+  };
+  return (
+    <div className="space-y-3 rounded-lg border border-border p-3">
+      <FormError message={error} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field id={`rate-${request.id}`} label={`Rate, ${request.fiat} per ${request.asset}`}><TextInput id={`rate-${request.id}`} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
+        <Field id={`fee-${request.id}`} label={`Fee % (min ${Number(fees?.min_fee_pct ?? 0.5)})`}><TextInput id={`fee-${request.id}`} inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} /></Field>
+        <Field id={`spread-${request.id}`} label="Spread %"><TextInput id={`spread-${request.id}`} inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} /></Field>
+        <Field id={`valid-${request.id}`} label="Valid, minutes"><TextInput id={`valid-${request.id}`} inputMode="numeric" value={valid} onChange={(e) => setValid(e.target.value)} /></Field>
+      </div>
+      {preview ? (
+        <p className="text-xs text-muted-foreground">
+          Client price {preview.price.toLocaleString('en-GB', { maximumFractionDigits: 6 })} {request.fiat}
+          {quoteLines(request, preview).map(([label, value, strong]) => (
+            <span key={label} className={strong ? 'font-semibold text-foreground' : ''}> · {adminLabel(label)} {value}</span>
+          ))}
+        </p>
+      ) : null}
+      <Button size="sm" disabled={pending || !preview} onClick={submit}>{pending ? 'Sending…' : 'Send quote to client'}</Button>
+    </div>
+  );
+}
+
+function RequestActions({ request, me, adminEmails, fees, onDone }) {
   const [tx, setTx] = useState('');
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
@@ -220,11 +270,38 @@ function RequestActions({ request, me, adminEmails, onDone }) {
     const { error: err } = await supabase.rpc(fn, args);
     setPending(false);
     if (err) return setError(errorText(err));
+    kickNotify();
     setMode(null);
     onDone();
   };
 
-  if (request.status === 'pending') {
+  if (request.status === 'pending' || request.status === 'quoted') {
+    const expired = request.status === 'quoted' && new Date(request.quote_valid_until) < new Date();
+    return (
+      <div className="space-y-3">
+        <FormError message={error} />
+        {request.status === 'quoted' ? (
+          <p className="text-xs text-muted-foreground">
+            Quoted by {adminEmails[request.quoted_by] ?? 'admin'} · {formatDate(request.quoted_at)} · total {money(request.quote_total_fiat, request.fiat)} ·{' '}
+            {expired ? <span className="text-destructive">expired</span> : `valid until ${formatDate(request.quote_valid_until)}`}
+          </p>
+        ) : null}
+        {request.status === 'pending' || expired ? (
+          mode === 'reject' ? null : <QuoteForm request={request} fees={fees} onDone={onDone} />
+        ) : <Notice tone="muted">Waiting for the client to accept the quote.</Notice>}
+        {mode === 'reject' ? (
+          <div className="space-y-3">
+            <Field id={`rr-${request.id}`} label="Reason for the client"><TextInput id={`rr-${request.id}`} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="destructive" disabled={pending || reason.trim().length < 5} onClick={() => call('c2b_admin_reject_request', { p_request: request.id, p_reason: reason.trim() }, `Reject ${request.ref}?`)}>Reject request</Button>
+              <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Back</Button>
+            </div>
+          </div>
+        ) : <Button size="sm" variant="ghost" onClick={() => setMode('reject')}>Reject request…</Button>}
+      </div>
+    );
+  }
+  if (request.status === 'accepted') {
     return (
       <div className="space-y-3">
         <FormError message={error} />
@@ -298,10 +375,17 @@ function RequestActions({ request, me, adminEmails, onDone }) {
   );
 }
 
+async function openInvoice(r) {
+  const { data: path, error } = await supabase.rpc('c2b_admin_open_invoice', { p_request: r.id });
+  if (error) return window.alert(errorText(error));
+  openSigned(path, INVOICE_BUCKET).catch((e) => window.alert(errorText(e)));
+}
+
 export function AdminRequests() {
   const auth = useAppAuth();
   const admins = useAdmins();
   const [status, setStatus] = useStatusParam('pending');
+  const fees = useLoad(async () => must(await supabase.from('c2b_fee_settings').select('*').single()));
   const list = useLoad(async () => {
     let q = supabase.from('c2b_requests').select('*, c2b_companies(legal_name)').order('created_at', { ascending: status === 'pending' || status === 'awaiting_confirmation' });
     if (status !== 'all') q = q.eq('status', status);
@@ -311,15 +395,16 @@ export function AdminRequests() {
     <>
       <PageHeading
         title="Requests"
-        subtitle="Execute manually, then record the reference. A second admin confirms."
+        subtitle="Quote, wait for the client to accept, execute manually, record the reference. A second admin confirms."
         action={
           <SelectInput id="status" className="w-52" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="pending">Pending</option><option value="awaiting_confirmation">Waiting for 2nd admin</option><option value="executed">Executed</option>
+            <option value="pending">To quote</option><option value="quoted">Quoted</option><option value="accepted">To execute</option>
+            <option value="awaiting_confirmation">Waiting for 2nd admin</option><option value="executed">Executed</option>
             <option value="rejected">Rejected</option><option value="cancelled">Cancelled</option><option value="all">All</option>
           </SelectInput>
         }
       />
-      {list.loading ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
+      {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
         <Card><p className="text-sm text-muted-foreground">Nothing here.</p></Card>
       ) : (
         <div className="space-y-3">
@@ -339,8 +424,16 @@ export function AdminRequests() {
                 <p className="mt-0.5 break-all font-mono text-sm">{r.destination}</p>
                 {r.beneficiary ? <p className="mt-1">Beneficiary: {r.beneficiary}</p> : null}
                 {r.note ? <p className="mt-1 text-muted-foreground">Client note: {r.note}</p> : null}
+                {r.invoice_path ? (
+                  <button type="button" className="mt-1 text-electric hover:underline" onClick={() => openInvoice(r)}>
+                    Invoice {r.invoice_number || ''} {r.invoice_date ? `· ${r.invoice_date}` : ''} · {r.invoice_name}
+                  </button>
+                ) : null}
+                {r.quote_total_fiat && r.status !== 'quoted' ? (
+                  <p className="mt-1">Accepted quote{quoteLines(r, { asset: r.quote_asset_amount, fiat: r.quote_fiat_amount, fee: r.quote_fee_amount, total: r.quote_total_fiat }).map(([label, value]) => ` · ${adminLabel(label)} ${value}`).join('')}</p>
+                ) : null}
               </div>
-              <div className="mt-3"><RequestActions request={r} me={auth.user.id} adminEmails={admins.data ?? {}} onDone={list.reload} /></div>
+              <div className="mt-3"><RequestActions request={r} me={auth.user.id} adminEmails={admins.data ?? {}} fees={fees.data} onDone={list.reload} /></div>
             </Card>
           ))}
         </div>
@@ -353,7 +446,10 @@ const ACTION_LABELS = {
   'company.submitted': 'KYB submitted', 'company.approved': 'KYB approved', 'company.rejected': 'KYB sent back',
   'document.viewed': 'Document opened', 'request.created': 'Request created', 'request.cancelled': 'Request cancelled',
   'request.execution_recorded': 'Execution recorded', 'request.executed': 'Execution confirmed', 'request.execution_returned': 'Execution sent back',
-  'request.rejected': 'Request rejected',
+  'request.rejected': 'Request rejected', 'request.quoted': 'Quote sent', 'request.quote_accepted': 'Quote accepted',
+  'beneficiary.added': 'Beneficiary added', 'beneficiary.approved': 'Beneficiary approved', 'beneficiary.rejected': 'Beneficiary rejected',
+  'beneficiary.archived': 'Beneficiary archived', 'invoice.viewed': 'Invoice opened', 'fees.proposed': 'Fee change proposed',
+  'fees.applied': 'Fee change applied', 'fees.rejected': 'Fee change rejected', 'fees.withdrawn': 'Fee change withdrawn',
 };
 
 export function AdminAudit() {
@@ -362,7 +458,7 @@ export function AdminAudit() {
     <>
       <PageHeading title="Audit log" subtitle="Append-only record of client and admin actions. Nobody can edit or delete entries from the app." />
       <Card>
-        {list.loading ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
+        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
           <p className="text-sm text-muted-foreground">No entries yet.</p>
         ) : (
           <ul className="divide-y divide-border text-sm">
@@ -380,6 +476,202 @@ export function AdminAudit() {
                   {e.details?.file ? ` · ${e.details.file}` : ''}
                   {e.company_id ? <> · <Link className="hover:text-electric" to={`/app/admin/companies/${e.company_id}`}>company</Link></> : null}
                 </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
+  );
+}
+
+export function AdminBeneficiaries() {
+  const [status, setStatus] = useStatusParam('pending');
+  const [reasons, setReasons] = useState({});
+  const [error, setError] = useState('');
+  const auth = useAppAuth();
+  const list = useLoad(async () => {
+    let q = supabase.from('c2b_beneficiaries').select('*, c2b_companies(legal_name, owner_id)').order('created_at', { ascending: true });
+    if (status !== 'all') q = q.eq('status', status);
+    return must(await q.limit(300));
+  }, [status]);
+  const decide = async (b, decision) => {
+    setError('');
+    const reason = (reasons[b.id] || '').trim();
+    if (decision === 'rejected' && reason.length < 5) return setError('Write the reason the client will see (at least 5 characters).');
+    if (!window.confirm(`${decision === 'approved' ? 'Approve' : 'Reject'} “${b.label}” of ${b.c2b_companies?.legal_name}?`)) return;
+    const { error: err } = await supabase.rpc('c2b_admin_review_beneficiary', { p_beneficiary: b.id, p_decision: decision, p_reason: reason || null });
+    if (err) return setError(errorText(err));
+    kickNotify();
+    list.reload();
+  };
+  return (
+    <>
+      <PageHeading
+        title="Wallets & bank accounts"
+        subtitle="Check that the holder matches the company (or the invoice for suppliers) before approving. Approved details are locked."
+        action={
+          <SelectInput id="status" className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="pending">To review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="archived">Archived</option><option value="all">All</option>
+          </SelectInput>
+        }
+      />
+      <FormError message={error} />
+      {list.loading && !list.data ? <Loading /> : !list.data?.length ? <Card><p className="text-sm text-muted-foreground">Nothing here.</p></Card> : (
+        <div className="space-y-3">
+          {list.data.map((b) => (
+            <Card key={b.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium">{b.label} · {b.kind === 'iban' ? 'Bank account' : 'Wallet'} · {b.is_own ? 'company’s own' : 'third party'}</p>
+                  <p className="text-xs text-muted-foreground"><Link className="hover:text-electric" to={`/app/admin/companies/${b.company_id}`}>{b.c2b_companies?.legal_name}</Link> · added {formatDate(b.created_at)}</p>
+                </div>
+                <Badge meta={BENEFICIARY_STATUS[b.status]} />
+              </div>
+              <div className="mt-3 rounded-lg bg-secondary/40 px-3 py-2 text-xs">
+                <p className="text-muted-foreground">Holder: <span className="text-foreground">{b.holder_name}</span>{b.bank_name ? ` · ${b.bank_name}` : ''}{b.bic ? ` · ${b.bic}` : ''}{b.network ? ` · ${b.network}` : ''}</p>
+                <p className="mt-0.5 break-all font-mono text-sm">{b.kind === 'iban' ? b.iban : b.address}</p>
+              </div>
+              {b.status === 'pending' ? (
+                b.c2b_companies?.owner_id === auth.user.id || b.created_by === auth.user.id ? <Notice tone="amber">You added this yourself. Another admin has to review it.</Notice> : (
+                  <div className="mt-3 space-y-3">
+                    <Field id={`br-${b.id}`} label="Reason if rejected (shown to the client)">
+                      <TextInput id={`br-${b.id}`} value={reasons[b.id] || ''} onChange={(e) => setReasons((r) => ({ ...r, [b.id]: e.target.value }))} />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => decide(b, 'approved')}>Approve</Button>
+                      <Button size="sm" variant="outline" onClick={() => decide(b, 'rejected')}>Reject</Button>
+                    </div>
+                  </div>
+                )
+              ) : b.reviewed_at ? <p className="mt-2 text-xs text-muted-foreground">Reviewed {formatDate(b.reviewed_at)}{b.review_reason ? ` · “${b.review_reason}”` : ''}</p> : null}
+            </Card>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AdminFees() {
+  const auth = useAppAuth();
+  const admins = useAdmins();
+  const d = useLoad(async () => ({
+    settings: must(await supabase.from('c2b_fee_settings').select('*').single()),
+    changes: must(await supabase.from('c2b_fee_changes').select('*').order('proposed_at', { ascending: false }).limit(20)),
+  }));
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  if (d.loading && !d.data) return <Loading />;
+  if (d.error) return <FormError message={errorText(d.error)} />;
+  const { settings, changes } = d.data;
+  const pendingChange = changes.find((c) => c.status === 'pending');
+  const f = form ?? { min: String(settings.min_fee_pct), def: String(settings.default_fee_pct), spread: String(settings.default_spread_pct), valid: String(settings.quote_validity_minutes), reason: '' };
+  const set = (k) => (e) => setForm({ ...f, [k]: e.target.value });
+  const propose = async () => {
+    setError('');
+    const n = (v) => Number(String(v).replace(',', '.'));
+    if (f.reason.trim().length < 5) return setError('Explain the change (at least 5 characters).');
+    const { error: err } = await supabase.rpc('c2b_admin_propose_fees', { p_min: n(f.min), p_default: n(f.def), p_spread: n(f.spread), p_validity: Math.round(n(f.valid)), p_reason: f.reason.trim() });
+    if (err) return setError(errorText(err));
+    kickNotify();
+    setForm(null);
+    d.reload();
+  };
+  const decide = async (approve) => {
+    setError('');
+    const { error: err } = await supabase.rpc('c2b_admin_decide_fees', { p_change: pendingChange.id, p_approve: approve });
+    if (err) return setError(errorText(err));
+    d.reload();
+  };
+  const mine = pendingChange?.proposed_by === auth.user.id;
+  return (
+    <>
+      <PageHeading title="Fees" subtitle="Defaults for new quotes. Changes take effect only after a second admin approves them." />
+      <Card title="Current settings">
+        <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div><p className="text-xs text-muted-foreground">Minimum fee</p><p className="font-display text-xl">{Number(settings.min_fee_pct)}%</p></div>
+          <div><p className="text-xs text-muted-foreground">Default fee</p><p className="font-display text-xl">{Number(settings.default_fee_pct)}%</p></div>
+          <div><p className="text-xs text-muted-foreground">Default spread</p><p className="font-display text-xl">{Number(settings.default_spread_pct)}%</p></div>
+          <div><p className="text-xs text-muted-foreground">Quote valid for</p><p className="font-display text-xl">{settings.quote_validity_minutes} min</p></div>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">Last change {formatDate(settings.updated_at)}{settings.updated_by ? ` · approved by ${admins.data?.[settings.updated_by] ?? 'admin'}` : ''}</p>
+      </Card>
+      <FormError message={error} />
+      {pendingChange ? (
+        <Card title="Change waiting for approval">
+          <p className="text-sm">Min {Number(pendingChange.min_fee_pct)}% · default {Number(pendingChange.default_fee_pct)}% · spread {Number(pendingChange.default_spread_pct)}% · valid {pendingChange.quote_validity_minutes} min</p>
+          <p className="mt-1 text-xs text-muted-foreground">Proposed by {admins.data?.[pendingChange.proposed_by] ?? 'admin'} · {formatDate(pendingChange.proposed_at)} · “{pendingChange.reason}”</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {mine ? <Button variant="outline" onClick={() => decide(false)}>Withdraw</Button> : (
+              <>
+                <Button onClick={() => decide(true)}>Approve and apply</Button>
+                <Button variant="outline" onClick={() => decide(false)}>Reject</Button>
+              </>
+            )}
+          </div>
+          {mine ? <p className="mt-2 text-xs text-muted-foreground">A different admin has to approve it.</p> : null}
+        </Card>
+      ) : (
+        <Card title="Propose a change">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field id="f-min" label="Minimum fee %"><TextInput id="f-min" inputMode="decimal" value={f.min} onChange={set('min')} /></Field>
+            <Field id="f-def" label="Default fee %"><TextInput id="f-def" inputMode="decimal" value={f.def} onChange={set('def')} /></Field>
+            <Field id="f-spread" label="Default spread %"><TextInput id="f-spread" inputMode="decimal" value={f.spread} onChange={set('spread')} /></Field>
+            <Field id="f-valid" label="Quote valid, min"><TextInput id="f-valid" inputMode="numeric" value={f.valid} onChange={set('valid')} /></Field>
+          </div>
+          <div className="mt-3"><Field id="f-reason" label="Reason"><TextInput id="f-reason" value={f.reason} onChange={set('reason')} /></Field></div>
+          <Button className="mt-4" onClick={propose}>Send for approval</Button>
+        </Card>
+      )}
+      <Card title="History">
+        {!changes.length ? <p className="text-sm text-muted-foreground">No changes yet.</p> : (
+          <ul className="divide-y divide-border text-sm">
+            {changes.map((c) => (
+              <li key={c.id} className="py-2">
+                <p>{Number(c.min_fee_pct)}% / {Number(c.default_fee_pct)}% / spread {Number(c.default_spread_pct)}% / {c.quote_validity_minutes} min · <span className="text-muted-foreground">{c.status}</span></p>
+                <p className="text-xs text-muted-foreground">{admins.data?.[c.proposed_by] ?? 'admin'} → {c.decided_by ? admins.data?.[c.decided_by] ?? 'admin' : '—'} · {formatDate(c.proposed_at)} · “{c.reason}”</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
+  );
+}
+
+export function AdminHistory() {
+  const filter = useHistoryFilter();
+  const list = useLoad(async () => must(await filter.apply(supabase.from('c2b_requests').select('*, c2b_companies(legal_name)').order('created_at', { ascending: false })).limit(2000)), [filter.key]);
+  const exportCsv = () => downloadCsv(`cryp2bus-all-operations-${new Date().toISOString().slice(0, 10)}.csv`, [...CSV_HEADER, 'Company'],
+    (list.data ?? []).map((r) => csvRow(r, r.c2b_companies?.legal_name ?? '')));
+  return (
+    <>
+      <PageHeading title="Operations history" subtitle="All companies. Export for accounting and reconciliation."
+        action={<Button variant="outline" disabled={!list.data?.length} onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>} />
+      <Card>
+        <div className="mb-4">{filter.controls}</div>
+        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} showCompany />}
+      </Card>
+    </>
+  );
+}
+
+export function AdminEmails() {
+  const list = useLoad(async () => must(await supabase.from('c2b_notifications').select('*').order('id', { ascending: false }).limit(200)));
+  return (
+    <>
+      <PageHeading title="Emails" subtitle="Status emails to clients and admins. Until the sending domain is set up they are only logged here, nothing is sent." />
+      <Card>
+        {list.loading && !list.data ? <Loading /> : !list.data?.length ? <p className="text-sm text-muted-foreground">No emails yet.</p> : (
+          <ul className="divide-y divide-border text-sm">
+            {list.data.map((n) => (
+              <li key={n.id} className="py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">{n.subject}</span>
+                  <span className="text-xs text-muted-foreground">{n.status} · {formatDate(n.created_at)}</span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">To {n.audience === 'client' ? 'client' : 'admin'} {n.to_email} · {n.body}</p>
               </li>
             ))}
           </ul>
