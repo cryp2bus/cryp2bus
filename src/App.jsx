@@ -26,6 +26,7 @@ import LegalPage from '@/pages/LegalPage';
 import Apply from '@/pages/Apply';
 
 const DemoShell = lazy(() => import('@/pages/demo/DemoShell'));
+const AppShell = lazy(() => import('@/pages/app/AppShell'));
 const Blog = lazy(() => import('@/pages/Blog'));
 const BlogPost = lazy(() => import('@/pages/BlogPost'));
 
@@ -71,6 +72,14 @@ function App() {
                 element={
                   <Suspense fallback={<DemoRouteFallback />}>
                     <DemoShell />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/app/*"
+                element={
+                  <Suspense fallback={<DemoRouteFallback />}>
+                    <AppShell />
                   </Suspense>
                 }
               />
