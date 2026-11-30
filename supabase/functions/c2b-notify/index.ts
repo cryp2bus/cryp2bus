@@ -1,0 +1,64 @@
+// Sends queued Cryp2bus status emails from public.c2b_notifications.
+// Safe by default: unless C2B_EMAIL_MODE=live and RESEND_API_KEY + C2B_EMAIL_FROM are set,
+// messages are only marked "logged" (nothing is sent).
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const APP_URL = "https://cryp2bus.com/app";
+const DISCLOSURE =
+  "Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909) under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).";
+const BLOCKED_DOMAINS = /@(example\.(com|org|net)|.*\.test|.*\.invalid)$/i;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function esc(s: string) {
+  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const live = Deno.env.get("C2B_EMAIL_MODE") === "live" && !!Deno.env.get("RESEND_API_KEY") && !!Deno.env.get("C2B_EMAIL_FROM");
+
+  const { data: queued, error } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null).order("id").limit(50);
+  if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: cors });
+
+  let sent = 0, logged = 0, failed = 0;
+  for (const { id } of queued ?? []) {
+    // Claim the row so parallel runs never send twice.
+    const { data: claimed } = await db.from("c2b_notifications").update({ processed_at: new Date().toISOString() })
+      .eq("id", id).eq("status", "queued").is("processed_at", null).select("*").maybeSingle();
+    if (!claimed) continue;
+    if (!live || BLOCKED_DOMAINS.test(claimed.to_email)) {
+      await db.from("c2b_notifications").update({ status: "logged" }).eq("id", id);
+      logged++;
+      continue;
+    }
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
+      <p>${esc(claimed.body)}</p>
+      <p><a href="${APP_URL}">Open the Cryp2bus cabinet</a></p>
+      <p style="font-size:11px;color:#666">${esc(DISCLOSURE)}</p></div>`;
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: Deno.env.get("C2B_EMAIL_FROM"),
+        to: [claimed.to_email],
+        subject: claimed.subject,
+        html,
+        text: `${claimed.body}\n\n${APP_URL}\n\n${DISCLOSURE}`,
+      }),
+    });
+    if (res.ok) {
+      await db.from("c2b_notifications").update({ status: "sent" }).eq("id", id);
+      sent++;
+    } else {
+      await db.from("c2b_notifications").update({ status: "failed", error: (await res.text()).slice(0, 500) }).eq("id", id);
+      failed++;
+    }
+  }
+  return new Response(JSON.stringify({ mode: live ? "live" : "log-only", sent, logged, failed }), { headers: { ...cors, "Content-Type": "application/json" } });
+});

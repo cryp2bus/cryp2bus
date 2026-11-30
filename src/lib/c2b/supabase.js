@@ -27,3 +27,22 @@ export function appUrl(path) {
   const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   return `${window.location.origin}${base}${path}`;
 }
+
+export const INVOICE_BUCKET = 'c2b-invoices';
+
+/** Ask the notification function to process the email outbox. Fire and forget. */
+export function kickNotify() {
+  supabase.functions.invoke('c2b-notify', { body: {} }).catch(() => {});
+}
+
+export function validIban(value) {
+  const s = value.replace(/\s/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(s)) return false;
+  const r = s.slice(4) + s.slice(0, 4);
+  let rem = 0;
+  for (const ch of r) {
+    const c = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of c) rem = (rem * 10 + Number(d)) % 97;
+  }
+  return rem === 1;
+}
