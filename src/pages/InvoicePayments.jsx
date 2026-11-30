@@ -4,13 +4,12 @@ import { ArrowRight, Upload, FileCheck2, ShieldCheck, Banknote, FileDown } from 
 import { useLeadModal } from '@/components/LeadModal';
 
 const STEPS = [
-  { icon: Upload, text: 'Upload your commercial invoice' },
-  { icon: FileCheck2, text: 'Enter beneficiary information' },
-  { icon: Banknote, text: 'Select settlement method' },
-  { icon: ShieldCheck, text: 'Cryptobus performs compliance checks' },
+  { icon: Banknote, text: 'Apply online and complete KYB' },
+  { icon: Upload, text: 'Send us the commercial invoice and beneficiary details' },
+  { icon: ShieldCheck, text: 'We check the payer, beneficiary, invoice and purpose of payment' },
+  { icon: FileCheck2, text: 'Receive a quote with the settlement method and all costs' },
   { icon: Banknote, text: 'Fund the transaction' },
-  { icon: FileCheck2, text: 'Cryptobus executes the approved settlement' },
-  { icon: FileDown, text: 'Download transaction confirmation' },
+  { icon: FileDown, text: 'Settlement is executed and you receive a confirmation' },
 ];
 
 export default function InvoicePayments() {
@@ -21,7 +20,7 @@ export default function InvoicePayments() {
       <PageHeader
         eyebrow="Invoice Payments"
         title="Pay Your Business Invoice"
-        subtitle="Upload an invoice, choose a settlement method, and let Cryptobus handle compliance and execution."
+        subtitle="Once your company is onboarded, send us a supplier invoice. We run the compliance checks and quote the settlement before anything is executed."
       />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 space-y-16">
         <div className="grid lg:grid-cols-2 gap-8">
@@ -63,13 +62,12 @@ export default function InvoicePayments() {
             className="bg-electric text-graphite font-semibold"
             onClick={() =>
               openLeadModal({
-                source: 'invoice-open-account',
-                title: 'Open Business Account',
-                message: 'Interested in invoice payments',
+                source: 'invoice-apply',
+                interest: 'invoice',
               })
             }
           >
-            Open Business Account <ArrowRight className="h-4 w-4 ml-1" />
+            Apply for a business account <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
       </div>

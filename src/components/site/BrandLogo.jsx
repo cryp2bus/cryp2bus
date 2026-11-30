@@ -12,10 +12,10 @@ export default function BrandLogo({ className = '', markClassName = 'h-8 w-8', w
       </div>
       {wordmark && (
         <span className="font-display text-lg font-bold tracking-tight">
-          CRYPTO<span className="text-electric">BUS</span>
+          CRYP2<span className="text-electric">BUS</span>
         </span>
       )}
-      <span className="sr-only">Cryptobus home</span>
+      <span className="sr-only">Cryp2bus home</span>
     </Link>
   );
 }

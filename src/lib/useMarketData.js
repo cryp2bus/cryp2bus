@@ -1,19 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 
-/**
- * Reference rates snapshot (fallback when live feeds fail). Refresh periodically.
- */
-const INDICATIVE_PAIRS = [
-  { pair: 'BTC/USD', price: 79630, change_24h: 2.84 },
-  { pair: 'ETH/USD', price: 2524.93, change_24h: 2.93 },
-  { pair: 'SOL/USD', price: 96.42, change_24h: 1.11 },
-  { pair: 'XRP/USD', price: 1.52, change_24h: -1.07 },
-  { pair: 'USDT/USD', price: 0.9997, change_24h: -0.01 },
-  { pair: 'USDC/USD', price: 0.9999, change_24h: 0.0 },
-  { pair: 'BTC/EUR', price: 68245, change_24h: 3.0 },
-  { pair: 'ETH/EUR', price: 2163.92, change_24h: 3.09 },
-];
-
 const BINANCE_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'USDCUSDT', 'BTCEUR', 'ETHEUR'];
 
 const BINANCE_URL = `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(
@@ -111,11 +97,12 @@ async function loadMarketPairs() {
     // fall through
   }
 
+  // No stale hardcoded prices: if both public feeds fail, show "unavailable".
   return {
-    status: 'ok',
-    pairs: withQuotes(INDICATIVE_PAIRS),
+    status: 'unavailable',
+    pairs: [],
     updated_at: new Date().toISOString(),
-    source: 'indicative',
+    source: 'none',
   };
 }
 

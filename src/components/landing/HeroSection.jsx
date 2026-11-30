@@ -14,7 +14,7 @@ export default function HeroSection() {
           <div className="animate-fade-up">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-card/60 text-xs text-muted-foreground mb-5 sm:mb-6">
               <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse-live" />
-              Cryptobus — Crypto for Business
+              Cryp2bus — Crypto for Business
             </div>
             <h1 className="font-display text-[2rem] leading-[1.1] sm:text-5xl lg:text-6xl font-bold tracking-tight sm:leading-[1.05]">
               PAY AN INVOICE.
@@ -22,22 +22,22 @@ export default function HeroSection() {
               <span className="text-gradient">GET CRYPTO.</span>
             </h1>
             <p className="mt-4 sm:mt-5 text-base sm:text-lg text-muted-foreground max-w-lg">
-              Buy crypto. Pay invoices. Settle globally. One platform — built for businesses that
-              need corporate crypto infrastructure, not another retail trading app.
+              Buy and sell crypto for your company, settle supplier invoices and request OTC quotes —
+              for businesses, not retail traders.
             </p>
             <p className="mt-3 text-sm text-muted-foreground/80 max-w-lg">
-              Cryptobus provides businesses with a simple way to execute corporate crypto
-              transactions and international settlements through a secure B2B infrastructure.
+              Every client completes KYB before any transaction. Apply online and our team will get
+              back to you.
             </p>
             <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
               <Button
                 size="lg"
                 className="w-full sm:w-auto bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
                 onClick={() =>
-                  openLeadModal({ source: 'hero-open-account', title: 'Open Business Account' })
+                  openLeadModal({ source: 'hero-apply' })
                 }
               >
-                Open Business Account
+                Apply for a business account
               </Button>
               <Link to="/how-it-works" className="w-full sm:w-auto">
                 <Button size="lg" variant="outline" className="w-full">
@@ -46,11 +46,9 @@ export default function HeroSection() {
               </Link>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
-              <span className="font-mono text-foreground font-semibold">0.5%</span> transaction fee
-              <span className="text-border">·</span>
-              <span>KYB verified businesses</span>
-              <span className="text-border">·</span>
-              <span>Global settlement infrastructure</span>
+              <span>Service fee from <span className="font-mono text-foreground font-semibold">0.5%</span></span>
+              <span>Businesses only, KYB required</span>
+              <span>EU/EEA companies</span>
             </div>
           </div>
           <div

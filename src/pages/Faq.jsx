@@ -7,7 +7,7 @@ export default function Faq() {
   const [open, setOpen] = useState(0);
   return (
     <>
-      <PageHeader eyebrow="FAQ" title="Frequently Asked Questions" subtitle="Everything businesses need to know about Cryptobus." />
+      <PageHeader eyebrow="FAQ" title="Frequently Asked Questions" subtitle="Everything businesses need to know about Cryp2bus." />
       <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 py-16 space-y-3">
         {FAQS.map((f, i) => (
           <div key={f.q} className="glass rounded-xl overflow-hidden">

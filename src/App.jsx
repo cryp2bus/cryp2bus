@@ -23,10 +23,11 @@ import Security from '@/pages/Security';
 import About from '@/pages/About';
 import Faq from '@/pages/Faq';
 import LegalPage from '@/pages/LegalPage';
-import Blog from '@/pages/Blog';
-import BlogPost from '@/pages/BlogPost';
+import Apply from '@/pages/Apply';
 
 const DemoShell = lazy(() => import('@/pages/demo/DemoShell'));
+const Blog = lazy(() => import('@/pages/Blog'));
+const BlogPost = lazy(() => import('@/pages/BlogPost'));
 
 function DemoRouteFallback() {
   return (
@@ -51,6 +52,7 @@ function App() {
             <Routes>
               <Route element={<SiteLayout />}>
                 <Route path="/" element={<Home />} />
+                <Route path="/apply" element={<Apply />} />
                 <Route path="/exchange" element={<Exchange />} />
                 <Route path="/invoice-payments" element={<InvoicePayments />} />
                 <Route path="/otc" element={<Otc />} />
@@ -60,8 +62,8 @@ function App() {
                 <Route path="/security" element={<Security />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/faq" element={<Faq />} />
-                <Route path="/blog" element={<Blog />} />
-                <Route path="/blog/:slug" element={<BlogPost />} />
+                <Route path="/blog" element={<Suspense fallback={null}><Blog /></Suspense>} />
+                <Route path="/blog/:slug" element={<Suspense fallback={null}><BlogPost /></Suspense>} />
                 <Route path="/legal/:slug" element={<LegalPage />} />
               </Route>
               <Route

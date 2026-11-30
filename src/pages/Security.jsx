@@ -1,30 +1,27 @@
+import { Link } from "react-router-dom";
 import PageHeader from "@/components/site/PageHeader";
-import { ShieldCheck, FileCheck2, Search, Eye, KeyRound, Users, ScrollText, Lock, Wallet } from "lucide-react";
+import { ShieldCheck, FileCheck2, Search, Eye, Users, Wallet } from "lucide-react";
 import { COMPANY, OPERATOR_STATEMENT } from "@/lib/company";
 
 const SECTIONS = [
-  { icon: FileCheck2, title: "Business Verification (KYB)", desc: "Every corporate client completes Know-Your-Business verification before any transaction." },
-  { icon: Users, title: "KYC for Directors & UBOs", desc: "Directors and ultimate beneficial owners undergo identity verification." },
-  { icon: Search, title: "AML Screening", desc: "Anti-money-laundering screening on parties and transactions." },
-  { icon: ShieldCheck, title: "Sanctions Screening", desc: "Screening against applicable sanctions lists before settlement." },
-  { icon: Eye, title: "Transaction Monitoring", desc: "Ongoing monitoring of transaction patterns and risk." },
-  { icon: Wallet, title: "Wallet Screening", desc: "Approved withdrawal address whitelisting and wallet screening." },
-  { icon: KeyRound, title: "Two-Factor Authentication", desc: "2FA for account access and sensitive actions." },
-  { icon: Users, title: "Role-Based Access", desc: "Granular permissions for corporate team members." },
-  { icon: ScrollText, title: "Audit Logs", desc: "Comprehensive audit trail of account and transaction activity." },
-  { icon: Lock, title: "Encryption", desc: "Encryption in transit and at rest for sensitive data." },
-  { icon: Wallet, title: "Withdrawal Address Whitelisting", desc: "Funds may only move to pre-approved, verified addresses." }
+  { icon: FileCheck2, title: "Business Verification (KYB)", desc: "Every company is verified before any transaction: registration, ownership and control structure, and the purpose of the business relationship." },
+  { icon: Users, title: "Directors & Beneficial Owners", desc: "Directors and ultimate beneficial owners are identified and verified." },
+  { icon: Search, title: "AML Checks", desc: "A risk-based approach under the Czech AML Act, with enhanced due diligence where the risk is higher." },
+  { icon: ShieldCheck, title: "Sanctions Screening", desc: "Customers, directors and beneficial owners are screened against sanctions lists and adverse media." },
+  { icon: Eye, title: "Transaction Review", desc: "Transactions are considered against the customer's business and payment patterns." },
+  { icon: Wallet, title: "Source of Funds", desc: "Where necessary, we ask about the source and origin of funds and may refuse a relationship if information cannot be verified." }
 ];
 
 export default function Security() {
   return (
     <>
-      <PageHeader eyebrow="Security & Compliance" title="Security & Compliance" subtitle="Cryptobus is built around corporate compliance." />
+      <PageHeader eyebrow="Compliance" title="Compliance & Onboarding" subtitle="How we check companies before providing any service." />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
         <div className="glass rounded-2xl p-6 mb-8 text-sm text-muted-foreground leading-relaxed">
-          <p className="font-medium text-foreground mb-2">Regulatory status</p>
+          <p className="font-medium text-foreground mb-2">Who operates Cryp2bus</p>
           <p>
-            {OPERATOR_STATEMENT} Registered address: {COMPANY.address}. Registered with the {COMPANY.courtRegistry}.
+            {OPERATOR_STATEMENT} Registered address: {COMPANY.address}. Registered with the {COMPANY.courtRegistry}.{" "}
+            <Link to="/legal/imprint" className="text-electric hover:underline">Legal notice</Link>
           </p>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -39,7 +36,10 @@ export default function Security() {
           ))}
         </div>
         <div className="mt-10 glass rounded-2xl p-6 text-sm text-muted-foreground">
-          Cryptobus does not facilitate circumventing banking AML/KYC checks, sanctions, currency controls, or crypto exchange restrictions. The platform simplifies legitimate corporate crypto and international settlements while maintaining full compliance. All corporate clients complete KYB; directors and UBOs complete required checks.
+          Cryp2bus does not help anyone get around banking AML/KYC checks, sanctions, currency controls or exchange
+          restrictions. See our{" "}
+          <Link to="/legal/aml" className="text-electric hover:underline">AML Policy</Link> and{" "}
+          <Link to="/legal/restricted" className="text-electric hover:underline">Restricted Countries</Link>.
         </div>
       </div>
     </>

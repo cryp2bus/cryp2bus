@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { ArrowRight, Calculator, FileText, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMarketData, formatPrice } from "@/lib/useMarketData";
+import { useLeadModal } from "@/components/LeadModal";
 
 const FIAT = ["EUR", "USD", "GBP", "CHF"];
 const CRYPTO = ["BTC", "ETH", "USDT", "USDC"];
 
 export default function HeroCalculator() {
   const { data } = useMarketData(90000);
+  const { openLeadModal } = useLeadModal();
   const [mode, setMode] = useState("crypto");
   const [payCurrency, setPayCurrency] = useState("EUR");
   const [asset, setAsset] = useState("BTC");
@@ -19,7 +20,7 @@ export default function HeroCalculator() {
 
   const rate = useMemo(() => {
     const direct = pairs.find((p) => p.pair === `${asset}/${payCurrency}`);
-    if (direct) return { value: direct.price, note: `Live ${asset}/${payCurrency}` };
+    if (direct) return { value: direct.price, note: `Market reference ${asset}/${payCurrency}` };
     const usd = pairs.find((p) => p.pair === `${asset}/USD`);
     if (usd) return { value: usd.price, note: `Indicative · USD reference` };
     return null;
@@ -62,14 +63,14 @@ export default function HeroCalculator() {
             </select>
           </div>
           <div className="space-y-2 pt-2 border-t border-border">
-            <Row label="Exchange Rate" value={rate ? `${formatPrice(rate.value)} ${payCurrency}` : "—"} note={rate?.note} />
-            <Row label="Cryptobus Fee" value="0.5%" />
+            <Row label="Reference rate" value={rate ? `${formatPrice(rate.value)} ${payCurrency}` : "—"} note={rate?.note} />
+            <Row label="Service fee (from)" value="0.5%" />
             <div className="flex items-center justify-between pt-2">
-              <span className="text-sm text-muted-foreground">Estimated Received</span>
+              <span className="text-sm text-muted-foreground">Illustrative estimate</span>
               <span className="font-mono text-lg font-semibold text-electric">{received != null ? `${received.toFixed(6)} ${asset}` : "—"}</span>
             </div>
           </div>
-          <Link to="/exchange"><Button className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Get a Quote <ArrowRight className="h-4 w-4 ml-1" /></Button></Link>
+          <Button onClick={() => openLeadModal({ source: "calculator-quote", interest: "buy-sell" })} className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply to get a quote <ArrowRight className="h-4 w-4 ml-1" /></Button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -82,13 +83,15 @@ export default function HeroCalculator() {
             <Field label="Payment Currency"><select className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm focus:outline-none">{["EUR", "USD", "GBP", "CHF", "USDT", "USDC"].map((c) => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Settlement Method"><select className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm focus:outline-none"><option>Bank Transfer (SEPA/SWIFT)</option><option>Crypto Settlement</option><option>Hybrid</option></select></Field>
           </div>
-          <Link to="/invoice-payments"><Button className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Pay an Invoice <ArrowRight className="h-4 w-4 ml-1" /></Button></Link>
+          <Button onClick={() => openLeadModal({ source: "calculator-invoice", interest: "invoice" })} className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply for invoice settlement <ArrowRight className="h-4 w-4 ml-1" /></Button>
         </div>
       )}
 
-      <div className="mt-4 flex items-center gap-2 text-[11px] text-muted-foreground">
-        <ShieldCheck className="h-3.5 w-3.5 text-success" />
-        {isLive ? "Live reference rates · indicative quote" : "Market data temporarily unavailable"}
+      <div className="mt-4 flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+        <ShieldCheck className="h-3.5 w-3.5 text-success shrink-0 mt-px" />
+        {isLive
+          ? "Illustration only, based on public market data. Not a quote or offer. Final rate, fees and network costs are confirmed in a quote after onboarding."
+          : "Market data temporarily unavailable."}
       </div>
     </div>
   );

@@ -30,7 +30,13 @@ export default function LegalPage() {
         {doc.sections.map((s) => (
           <section key={s.title}>
             <h2 className="font-display font-semibold text-lg mb-2">{s.title}</h2>
-            <p className="text-sm text-muted-foreground leading-relaxed">{s.text}</p>
+            <div className="space-y-3">
+              {s.text.split('\n\n').map((para) => (
+                <p key={para} className="text-sm text-muted-foreground leading-relaxed">
+                  {para}
+                </p>
+              ))}
+            </div>
           </section>
         ))}
         <Link to="/" className="inline-block text-sm text-electric hover:underline">

@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import PageHeader from '@/components/site/PageHeader';
-import { Target, Server, ShieldCheck, Globe2, Users, Mail, Building2 } from 'lucide-react';
+import { Target, Server, ShieldCheck, Globe2, Mail, Building2 } from 'lucide-react';
 import { useLeadModal } from '@/components/LeadModal';
 import { COMPANY } from '@/lib/company';
 import { ABOUT_PAGE } from '@/lib/about-page';
@@ -13,7 +13,7 @@ export default function About() {
   return (
     <>
       <PageHeader
-        eyebrow="About Cryptobus"
+        eyebrow="About Cryp2bus"
         title={ABOUT_PAGE.title}
         subtitle={ABOUT_PAGE.subtitle}
       />
@@ -41,7 +41,7 @@ export default function About() {
             <Item label="Legal name" value={COMPANY.legalName} />
             <Item label="Legal form" value={COMPANY.legalForm} />
             <Item label="Registration number (IČO)" value={COMPANY.ico} />
-            <Item label="License" value={COMPANY.license} />
+            <Item label="Regulatory status" value={COMPANY.license} />
             <Item label="Country" value={COMPANY.country} />
             <Item label="Court registry" value={COMPANY.courtRegistry} />
             <Item label="Registered address" value={COMPANY.address} className="sm:col-span-2" />
@@ -79,23 +79,15 @@ export default function About() {
           })}
         </div>
 
-        <div className="glass rounded-2xl p-8 lg:p-10 border border-dashed border-border">
-          <div className="flex items-center gap-3 mb-3">
-            <Users className="h-5 w-5 text-muted-foreground" />
-            <h2 className="font-display text-xl font-bold">{ABOUT_PAGE.leadershipTitle}</h2>
-          </div>
-          <p className="text-sm text-muted-foreground max-w-2xl">{ABOUT_PAGE.leadership}</p>
-        </div>
-
         <div className="text-center">
           <Button
             size="lg"
             className="bg-electric text-graphite font-semibold"
             onClick={() =>
-              openLeadModal({ source: 'about-open-account', title: 'Open Business Account' })
+              openLeadModal({ source: 'about-apply' })
             }
           >
-            Open Business Account
+            Apply for a business account
           </Button>
         </div>
       </div>

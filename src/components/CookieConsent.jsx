@@ -1,24 +1,65 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { hasConsentChoice, storeCookieConsent } from '@/lib/cookieConsent';
-import { META_PIXEL_ID, trackMetaPageView } from '@/lib/metaPixel';
+import {
+  OPEN_CONSENT_EVENT,
+  clearAdvertisingCookies,
+  hasAnalyticsConsent,
+  hasConsentChoice,
+  storeCookieConsent,
+} from '@/lib/cookieConsent';
+import { trackMetaPageView } from '@/lib/metaPixel';
+import { persistUtmsAfterConsent } from '@/lib/utm';
+
+const buttonStyle = {
+  flex: '1 1 140px',
+  padding: '0.6rem 1rem',
+  fontSize: '0.875rem',
+  fontWeight: 600,
+  border: '1px solid #475569',
+  borderRadius: '6px',
+  background: '#1e293b',
+  color: '#f8fafc',
+  cursor: 'pointer',
+};
 
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     if (!hasConsentChoice()) setVisible(true);
+    const open = () => setVisible(true);
+    window.addEventListener(OPEN_CONSENT_EVENT, open);
+    return () => window.removeEventListener(OPEN_CONSENT_EVENT, open);
   }, []);
 
   const accept = () => {
     storeCookieConsent('accepted');
     setVisible(false);
+    persistUtmsAfterConsent();
     trackMetaPageView();
   };
 
-  const decline = () => {
+  const reject = () => {
+    const hadConsent = hasAnalyticsConsent();
     storeCookieConsent('declined');
     setVisible(false);
+    try {
+      sessionStorage.removeItem('cryptobus_utm');
+      localStorage.removeItem('cryptobus_utm');
+    } catch {
+      // ignore
+    }
+    if (hadConsent) {
+      const w = /** @type {any} */ (window);
+      try {
+        if (typeof w.fbq === 'function') w.fbq('consent', 'revoke');
+      } catch {
+        // ignore
+      }
+      clearAdvertisingCookies();
+      // Reload so the already loaded pixel script is gone from the page.
+      window.location.reload();
+    }
   };
 
   if (!visible) return null;
@@ -27,6 +68,7 @@ export default function CookieConsent() {
     <div
       role="dialog"
       aria-label="Cookie consent"
+      aria-live="polite"
       style={{
         position: 'fixed',
         bottom: 0,
@@ -50,62 +92,24 @@ export default function CookieConsent() {
           gap: '1rem',
         }}
       >
-        <p style={{ flex: '1 1 280px', margin: 0, fontSize: '0.9rem', lineHeight: 1.5, color: '#cbd5e1' }}>
-          We store a cookie choice on this device so the site can remember it. If you accept, we
-          also load Meta Pixel (ID {META_PIXEL_ID}) to measure advertising. If you decline, that
-          pixel is not loaded.{' '}
+        <p style={{ flex: '1 1 320px', margin: 0, fontSize: '0.875rem', lineHeight: 1.5, color: '#cbd5e1' }}>
+          We use only strictly necessary storage by default. With your consent we also load the Meta
+          Pixel to measure our advertising and keep campaign (UTM) data for this visit. You can change
+          your choice at any time via “Cookie settings” in the footer.{' '}
           <Link to="/legal/cookies" style={{ color: '#93c5fd' }}>
             Cookie Policy
+          </Link>{' '}
+          ·{' '}
+          <Link to="/legal/privacy" style={{ color: '#93c5fd' }}>
+            Privacy Notice
           </Link>
-          .
         </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <button
-            type="button"
-            onClick={decline}
-            style={{
-              padding: '0.5rem 1rem',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-              border: '1px solid #334155',
-              borderRadius: '6px',
-              background: 'transparent',
-              color: '#f8fafc',
-              cursor: 'pointer',
-            }}
-          >
-            Decline
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', flex: '1 1 300px', maxWidth: '340px' }}>
+          <button type="button" onClick={reject} style={buttonStyle}>
+            Reject all
           </button>
-          <Link
-            to="/legal/cookies"
-            style={{
-              padding: '0.5rem 1rem',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-              border: '1px solid #334155',
-              borderRadius: '6px',
-              background: 'transparent',
-              color: '#f8fafc',
-              textDecoration: 'none',
-            }}
-          >
-            Learn more
-          </Link>
-          <button
-            type="button"
-            onClick={accept}
-            style={{
-              padding: '0.5rem 1.25rem',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              border: 'none',
-              borderRadius: '6px',
-              background: '#3b82f6',
-              color: '#0a0e14',
-              cursor: 'pointer',
-            }}
-          >
-            Accept
+          <button type="button" onClick={accept} style={buttonStyle}>
+            Accept all
           </button>
         </div>
       </div>
