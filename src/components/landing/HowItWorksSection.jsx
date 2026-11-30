@@ -8,7 +8,8 @@ const BUY_STEPS = [
   { icon: FileCheck2, text: "Sign the client agreement" },
   { icon: Wallet, text: "Request a quote for the asset and amount you need" },
   { icon: Banknote, text: "Accept the quote and transfer funds" },
-  { icon: Wallet, text: "Receive crypto to your verified wallet" }
+  { icon: FileCheck2, text: "Our operations team executes the transaction manually; it shows as pending until it is done" },
+  { icon: Wallet, text: "Receive crypto to the wallet address your company provided" }
 ];
 
 const INVOICE_STEPS = [
@@ -17,7 +18,7 @@ const INVOICE_STEPS = [
   { icon: ShieldCheck, text: "We check the payer, beneficiary, invoice and purpose of payment" },
   { icon: FileCheck2, text: "Receive a quote with the settlement method and all costs" },
   { icon: Banknote, text: "Fund the transaction" },
-  { icon: FileDown, text: "Settlement is executed and you receive a confirmation" }
+  { icon: FileDown, text: "Our operations team executes the payment manually and confirms when it is done" }
 ];
 
 export default function HowItWorksSection() {

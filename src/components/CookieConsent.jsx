@@ -44,7 +44,7 @@ export default function CookieConsent() {
     storeCookieConsent('declined');
     setVisible(false);
     try {
-      sessionStorage.removeItem('cryptobus_utm');
+      sessionStorage.removeItem('cryp2bus_utm');
       localStorage.removeItem('cryptobus_utm');
     } catch {
       // ignore
