@@ -12,7 +12,7 @@ export default function Pricing() {
       <PageHeader
         eyebrow="Pricing"
         title="Simple B2B Pricing"
-        subtitle="One transparent fee. No complicated pricing tiers. No hidden transaction fees."
+        subtitle="A simple service fee. Every cost is shown in your quote and agreement before you trade."
       />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
         <div className="grid lg:grid-cols-2 gap-6">
@@ -20,25 +20,25 @@ export default function Pricing() {
             <div className="absolute inset-0 bg-grid opacity-10" />
             <div className="relative">
               <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-3">
-                Transaction Fee
+                Service fee from
               </div>
               <div className="font-display text-7xl font-bold">
                 0.5<span className="text-3xl text-muted-foreground">%</span>
               </div>
               <p className="mt-4 text-muted-foreground">
-                Per transaction. No setup fees. No hidden costs.
+                Per transaction. No setup fee.
               </p>
               <p className="mt-2 text-sm text-muted-foreground/80">
-                One of the most competitive B2B crypto transaction fees — just 0.5%.
+                The final fee depends on asset, volume and settlement method. Exchange rate spread and blockchain network or bank fees may apply and are shown in your quote.
               </p>
               <Button
                 size="lg"
                 className="mt-8 bg-electric text-graphite font-semibold"
                 onClick={() =>
-                  openLeadModal({ source: 'pricing-open-account', title: 'Open Business Account' })
+                  openLeadModal({ source: 'pricing-apply' })
                 }
               >
-                Open Business Account <ArrowRight className="h-4 w-4 ml-1" />
+                Apply for a business account <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </div>
           </div>
@@ -50,11 +50,11 @@ export default function Pricing() {
               Need to execute a large transaction?
             </h3>
             <p className="text-muted-foreground mb-6">
-              For large corporate OTC deals, our desk provides tailored quotes and settlement.
+              For larger trades, request an individual OTC quote after onboarding.
             </p>
             <Link to="/otc">
               <Button size="lg" variant="outline">
-                Contact OTC Desk <ArrowRight className="h-4 w-4 ml-1" />
+                Request an OTC quote <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </Link>
           </div>

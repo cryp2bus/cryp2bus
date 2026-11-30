@@ -1,20 +1,20 @@
 import { Percent, Building2, Globe2, Coins, ShieldCheck, Headset } from "lucide-react";
 
 const CARDS = [
-  { icon: Percent, title: "0.5% Transaction Fee", desc: "Transparent B2B pricing. No hidden transaction fees." },
+  { icon: Percent, title: "Clear Pricing", desc: "Service fee from 0.5%. Your fee, spread and any network costs are shown in your quote and agreement before you trade." },
   { icon: Building2, title: "Business First", desc: "Infrastructure designed specifically for corporate clients." },
-  { icon: Globe2, title: "Global Settlement", desc: "Infrastructure for cross-border business transactions." },
-  { icon: Coins, title: "Crypto Liquidity", desc: "Access major digital assets through one business account." },
-  { icon: ShieldCheck, title: "Secure Transactions", desc: "KYB, AML screening, transaction monitoring and approved settlement instructions." },
-  { icon: Headset, title: "Human Support", desc: "Dedicated support for corporate transactions." }
+  { icon: Globe2, title: "Global Settlement", desc: "Settle supplier invoices across borders, subject to compliance checks." },
+  { icon: Coins, title: "Crypto Liquidity", desc: "Major assets such as BTC, ETH, USDT and USDC." },
+  { icon: ShieldCheck, title: "Compliance First", desc: "KYB, identity checks of directors and beneficial owners, and sanctions screening before any transaction." },
+  { icon: Headset, title: "Human Support", desc: "You talk to a person, not a chatbot." }
 ];
 
-export default function WhyCryptobusSection() {
+export default function WhyCryp2busSection() {
   return (
     <section className="py-20 border-t border-border">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-14">
-          <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Why Cryptobus</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Why Cryp2bus</div>
           <h2 className="font-display text-3xl sm:text-4xl font-bold">Built for Corporate Crypto</h2>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

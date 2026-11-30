@@ -11,24 +11,24 @@ export default function Exchange() {
     <>
       <PageHeader
         eyebrow="Exchange"
-        title="Buy Crypto for Your Business"
-        subtitle="Request a live quote. Receive crypto to your approved wallet. One corporate account, major digital assets."
+        title="Buy and Sell Crypto for Your Business"
+        subtitle="After onboarding, request a quote for major assets such as BTC, ETH, USDT and USDC and receive crypto to your verified company wallet."
       />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 space-y-16">
         <LiquidityBoard />
         <div className="glass rounded-2xl p-8 text-center">
-          <h2 className="font-display text-2xl font-bold mb-3">Ready to execute?</h2>
+          <h2 className="font-display text-2xl font-bold mb-3">Ready to start?</h2>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-            Open a business account, complete KYB, and request your first live quote.
+            Apply for a business account, complete KYB and sign the agreement. Then request your first quote.
           </p>
           <Button
             size="lg"
             className="bg-electric text-graphite font-semibold"
             onClick={() =>
-              openLeadModal({ source: 'exchange-open-account', title: 'Open Business Account' })
+              openLeadModal({ source: 'exchange-apply' })
             }
           >
-            Open Business Account <ArrowRight className="h-4 w-4 ml-1" />
+            Apply for a business account <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
       </div>

@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { Mail, Phone } from 'lucide-react';
 import { useLeadModal } from '@/components/LeadModal';
 import BrandLogo from '@/components/site/BrandLogo';
-import { COMPANY, companyFooterLine, mailtoHref, OPERATOR_STATEMENT, telHref } from '@/lib/company';
+import { COMPANY, companyFooterLine, mailtoHref, OPERATOR_STATEMENT, RISK_WARNING, telHref } from '@/lib/company';
+import { openCookieSettings } from '@/lib/cookieConsent';
 
 const COLS = [
   {
@@ -20,7 +21,7 @@ const COLS = [
     links: [
       ['About', '/about'],
       ['Blog', '/blog'],
-      ['Security', '/security'],
+      ['Compliance', '/security'],
       ['How It Works', '/how-it-works'],
       ['FAQ', '/faq'],
     ],
@@ -28,8 +29,9 @@ const COLS = [
   {
     title: 'Legal',
     links: [
-      ['Terms of Service', '/legal/terms'],
-      ['Privacy Policy', '/legal/privacy'],
+      ['Legal Notice', '/legal/imprint'],
+      ['Terms of Use', '/legal/terms'],
+      ['Privacy Notice', '/legal/privacy'],
       ['AML Policy', '/legal/aml'],
       ['KYC/KYB Policy', '/legal/kyc'],
       ['Risk Disclosure', '/legal/risk'],
@@ -50,7 +52,7 @@ export default function SiteFooter() {
           <div className="sm:col-span-2 lg:col-span-1">
             <BrandLogo className="mb-4" />
             <p className="text-sm text-foreground font-medium leading-relaxed">Crypto for Business.</p>
-            <p className="text-sm text-muted-foreground mt-1">Pay an invoice. Get crypto.</p>
+            <p className="text-sm text-muted-foreground mt-1">For companies only. KYB required.</p>
             <div className="mt-4 space-y-2 text-sm">
               <a
                 href={mailtoHref()}
@@ -66,16 +68,6 @@ export default function SiteFooter() {
                 <Phone className="h-3.5 w-3.5 shrink-0 text-electric" />
                 {COMPANY.phoneDisplay}
               </a>
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {['Trust', 'Liquidity', 'Speed', 'Compliance'].map((t) => (
-                <span
-                  key={t}
-                  className="text-[11px] px-2 py-1 rounded-full border border-border text-muted-foreground"
-                >
-                  {t}
-                </span>
-              ))}
             </div>
           </div>
           {COLS.map((col) => (
@@ -106,7 +98,7 @@ export default function SiteFooter() {
                 <button
                   type="button"
                   onClick={() =>
-                    openLeadModal({ source: 'footer-contact', title: 'Contact Cryptobus' })
+                    openLeadModal({ source: 'footer-contact', title: 'Contact Cryp2bus' })
                   }
                   className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
@@ -117,14 +109,11 @@ export default function SiteFooter() {
                 <button
                   type="button"
                   onClick={() =>
-                    openLeadModal({
-                      source: 'footer-open-account',
-                      title: 'Open Business Account',
-                    })
+                    openLeadModal({ source: 'footer-apply' })
                   }
                   className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  Open Account
+                  Apply for an account
                 </button>
               </li>
             </ul>
@@ -142,8 +131,14 @@ export default function SiteFooter() {
           <p className="text-[11px] text-muted-foreground/80 text-center sm:text-left leading-relaxed">
             {companyFooterLine()} · {COMPANY.courtRegistry}
           </p>
-          <p className="text-[11px] text-gray-500 text-center sm:text-left leading-relaxed">
-            Demo project / ДЕМО — this website is a concept demonstration, not a live financial service.
+          <p className="text-[11px] text-muted-foreground/80 text-center sm:text-left leading-relaxed">
+            <span className="font-semibold text-muted-foreground">Risk warning:</span> {RISK_WARNING}{' '}
+            <Link to="/legal/risk" className="underline hover:text-foreground">Risk Disclosure</Link>
+          </p>
+          <p className="text-[11px] text-center sm:text-left">
+            <button type="button" onClick={openCookieSettings} className="underline text-muted-foreground hover:text-foreground">
+              Cookie settings
+            </button>
           </p>
         </div>
       </div>

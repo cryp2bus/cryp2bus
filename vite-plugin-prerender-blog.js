@@ -159,7 +159,7 @@ function sectionsHtml(sections) {
 
 function prerenderMarketingPages(indexHtml, dist) {
   writeStaticPage(dist, '/about/', indexHtml, {
-    title: `${ABOUT_PAGE.title} · Cryptobus`,
+    title: `${ABOUT_PAGE.title} · Cryp2bus`,
     description: ABOUT_PAGE.description,
     canonical: pageUrl('/about/'),
     bodyHtml: `<main><h1>${escapeHtml(ABOUT_PAGE.title)}</h1><p>${escapeHtml(ABOUT_PAGE.subtitle)}</p><h2>${escapeHtml(ABOUT_PAGE.problemTitle)}</h2>${ABOUT_PAGE.problem
@@ -168,7 +168,7 @@ function prerenderMarketingPages(indexHtml, dist) {
   });
 
   writeStaticPage(dist, '/faq/', indexHtml, {
-    title: 'Frequently Asked Questions · Cryptobus',
+    title: 'Frequently Asked Questions · Cryp2bus',
     description:
       `Answers about Cryp2bus, including fees and onboarding. ${OPERATOR_STATEMENT}`,
     canonical: pageUrl('/faq/'),
@@ -181,7 +181,7 @@ function prerenderMarketingPages(indexHtml, dist) {
   for (const slug of LEGAL_SLUGS) {
     const doc = LEGAL_DOCS[slug];
     writeStaticPage(dist, `/legal/${slug}/`, indexHtml, {
-      title: `${doc.title} · Cryptobus`,
+      title: `${doc.title} · Cryp2bus`,
       description: doc.description,
       canonical: pageUrl(`/legal/${slug}/`),
       bodyHtml: `<main><h1>${escapeHtml(doc.title)}</h1><p>${escapeHtml(OPERATOR_STATEMENT)}</p><p>Last updated: ${escapeHtml(doc.updated)}</p>${sectionsHtml(doc.sections)}</main>`,
