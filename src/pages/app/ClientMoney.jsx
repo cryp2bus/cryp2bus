@@ -6,9 +6,10 @@ import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Field
 import { Badge, Card, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useLoad } from '@/components/app/AppAuth';
 import { openSigned, useCompany, useRequests } from '@/pages/app/ClientPages';
+import { RatesCard } from '@/pages/app/TeamDeals';
 import {
   ASSETS, BENEFICIARY_STATUS, CSV_HEADER, FIAT, NETWORKS, REQUEST_KINDS, REQUEST_STATUS,
-  beneficiaryLine, crypto8, csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
+  beneficiaryLine, canDo, crypto8, csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
 } from '@/lib/c2b/config';
 import { ALLOWED_MIME, INVOICE_BUCKET, MAX_FILE_BYTES, errorText, kickNotify, supabase, validIban } from '@/lib/c2b/supabase';
 
@@ -90,6 +91,7 @@ export function ClientBeneficiaries() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const company = c.data?.company;
+  const manage = canDo(c.data?.role, 'manage');
   const archive = async (b) => {
     if (!window.confirm(`Archive “${b.label}”? It can no longer be used in new requests.`)) return;
     const { error: err } = await supabase.rpc('c2b_archive_beneficiary', { p_beneficiary: b.id });
@@ -101,9 +103,10 @@ export function ClientBeneficiaries() {
       <PageHeading
         title="Wallets & accounts"
         subtitle="Where we send crypto and payouts. Only approved entries can be used in requests."
-        action={company?.status === 'approved' && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />Add</Button> : null}
+        action={company?.status === 'approved' && manage && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />Add</Button> : null}
       />
       {!c.loading ? <NotApproved company={company} /> : null}
+      {company?.status === 'approved' && !manage ? <Notice tone="muted">Only company admins can add or archive wallets and accounts.</Notice> : null}
       {open && company ? <AddBeneficiary company={company} onClose={() => setOpen(false)} onDone={() => { setOpen(false); list.reload(); }} /> : null}
       <FormError message={error} />
       <Card>
@@ -120,7 +123,7 @@ export function ClientBeneficiaries() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge meta={BENEFICIARY_STATUS[b.status]} />
-                    {b.status !== 'archived' ? <Button size="sm" variant="ghost" onClick={() => archive(b)}>Archive</Button> : null}
+                    {b.status !== 'archived' && manage ? <Button size="sm" variant="ghost" onClick={() => archive(b)}>Archive</Button> : null}
                   </div>
                 </div>
               </li>
@@ -256,7 +259,7 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   );
 }
 
-function QuoteCard({ r, onDone }) {
+function QuoteCard({ r, onDone, trade }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const expired = new Date(r.quote_valid_until) < new Date();
@@ -286,10 +289,12 @@ function QuoteCard({ r, onDone }) {
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">To: {r.beneficiary} · <span className="break-all">{r.destination}</span>. Spread of {Number(r.quote_spread_pct)}% is included in the price.</p>
       <FormError message={error} />
+      {!trade ? <p className="mt-4 text-sm text-muted-foreground">A company admin or trader can accept or decline the quote.</p> : (
       <div className="mt-4 flex flex-wrap gap-2">
         {!expired ? <Button disabled={pending} onClick={() => act('c2b_accept_quote', `Accept the quote for ${r.ref}: ${money(r.quote_total_fiat, r.fiat)}?`)}>Accept quote</Button> : <p className="text-sm text-muted-foreground">We will send a new quote.</p>}
         <Button variant="outline" disabled={pending} onClick={() => act('c2b_cancel_request', `Cancel request ${r.ref}?`)}>Decline and cancel</Button>
       </div>
+      )}
     </Card>
   );
 }
@@ -301,6 +306,7 @@ export function ClientRequests() {
   const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('new') === '1');
   const company = c.data?.company;
   const approved = company?.status === 'approved';
+  const trade = canDo(c.data?.role, 'trade');
   const quotes = (r.data ?? []).filter((x) => x.status === 'quoted');
   const others = (r.data ?? []).filter((x) => x.status !== 'quoted');
   const cancel = async (req) => {
@@ -313,11 +319,12 @@ export function ClientRequests() {
       <PageHeading
         title="Requests"
         subtitle="Request a quote, accept it, and our team executes the transfer."
-        action={approved && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />New request</Button> : null}
+        action={approved && trade && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />New request</Button> : null}
       />
       {!c.loading ? <NotApproved company={company} /> : null}
       {open && approved ? <NewRequest company={company} beneficiaries={ben.data ?? []} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); r.reload(); }} /> : null}
-      {quotes.map((q) => <QuoteCard key={q.id} r={q} onDone={r.reload} />)}
+      {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} onDone={r.reload} />)}
+      {approved ? <RatesCard /> : null}
       <Card title="Latest requests" action={<Button asChild size="sm" variant="ghost"><Link to="/app/history">Full history</Link></Button>}>
         {r.loading && !r.data ? <Loading /> : !others.length ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (
           <ul className="divide-y divide-border">
@@ -325,12 +332,13 @@ export function ClientRequests() {
               <li key={x.id} className="py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{REQUEST_KINDS[x.kind].label} · {formatAmount(x)}</p>
+                    <p className="text-sm font-medium"><Link className="hover:text-electric" to={`/app/requests/${x.id}`}>{REQUEST_KINDS[x.kind].label} · {formatAmount(x)}</Link></p>
                     <p className="text-xs text-muted-foreground">{x.ref} · {pairLabel(x)} · {formatDate(x.created_at)}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge meta={REQUEST_STATUS[x.status]} />
-                    {x.status === 'pending' ? <Button size="sm" variant="ghost" onClick={() => cancel(x)}>Cancel</Button> : null}
+                    {x.status === 'pending' && trade ? <Button size="sm" variant="ghost" onClick={() => cancel(x)}>Cancel</Button> : null}
+                    <Button asChild size="sm" variant="ghost"><Link to={`/app/requests/${x.id}`}>Open</Link></Button>
                   </div>
                 </div>
                 <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
@@ -339,6 +347,7 @@ export function ClientRequests() {
                   {x.invoice_path ? <button type="button" className="hover:text-electric" onClick={() => openSigned(x.invoice_path, INVOICE_BUCKET).catch(() => {})}>Invoice {x.invoice_number || x.invoice_name}</button> : null}
                   {x.status === 'executed' ? <p className="break-all text-success">Executed {formatDate(x.confirmed_at)} · Ref {x.tx_reference}</p> : null}
                   {x.status === 'rejected' && x.reject_reason ? <p className="text-destructive">Reason: {x.reject_reason}</p> : null}
+                  {x.status === 'cancelled' && x.cancel_reason === 'expired' ? <p>Closed automatically after no activity.</p> : null}
                 </div>
               </li>
             ))}

@@ -156,3 +156,40 @@ export function quoteLines(r, q) {
 }
 
 export const adminLabel = (label) => ({ 'You send': 'client sends', 'You receive': 'client receives', 'You pay': 'client pays' }[label] || label);
+
+export const ROLES = {
+  admin: { label: 'Admin', hint: 'Company profile, KYB, wallets and accounts, team; sends and accepts requests.' },
+  trader: { label: 'Trader', hint: 'Sends requests, accepts quotes and writes to our team.' },
+  viewer: { label: 'Viewer', hint: 'Read-only access to requests, history and the team.' },
+};
+
+/** manage = company profile, wallets, team, data export; trade = requests, quotes, messages, disputes. */
+export function canDo(role, action) {
+  if (action === 'manage') return role === 'admin';
+  if (action === 'trade') return role === 'admin' || role === 'trader';
+  return Boolean(role);
+}
+
+export const DISPUTE_STATUS = {
+  open: { label: 'Dispute open', tone: 'amber' },
+  resolution_proposed: { label: 'Decision pending', tone: 'blue' },
+  resolved: { label: 'Dispute resolved', tone: 'green' },
+  withdrawn: { label: 'Dispute withdrawn', tone: 'muted' },
+};
+
+export const DISPUTE_OUTCOME = {
+  client_favour: 'In the client’s favour: we correct or refund the difference manually.',
+  no_error: 'No error found: the deal was executed as quoted.',
+};
+
+export function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
