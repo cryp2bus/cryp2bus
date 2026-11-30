@@ -3,7 +3,7 @@ import { normalizePhone } from '@/lib/formValidation';
 
 // Cryp2bus-only lead intake (Supabase edge function -> private table). Not a secret.
 const DEFAULT_WEBHOOK =
-  'https://kdfplyggihegpxokxhxi.supabase.co/functions/v1/cryp2bus-lead';
+  'https://kcctcxoqtairukyjxblm.supabase.co/functions/v1/cryp2bus-lead';
 
 export async function submitLead({
   name,
