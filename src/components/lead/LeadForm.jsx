@@ -4,7 +4,18 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 import { isValidEmail, isValidName, isValidPhone, VALIDATION_MESSAGES } from '@/lib/formValidation';
 import { submitLead } from '@/lib/submitLead';
 import { trackMetaLead } from '@/lib/metaPixel';
-import { COMPANY, OPERATOR_STATEMENT, RISK_WARNING } from '@/lib/company';
+import { COMPANY } from '@/lib/company';
+
+export const PRIORITY_COUNTRIES = [
+  'Germany',
+  'Italy',
+  'France',
+  'Netherlands',
+  'Belgium',
+  'Austria',
+  'United Kingdom',
+  'United Arab Emirates',
+];
 
 export const EEA_COUNTRIES = [
   'Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czech Republic', 'Denmark', 'Estonia',
@@ -13,12 +24,31 @@ export const EEA_COUNTRIES = [
   'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden',
 ];
 
+const OTHER_EEA_COUNTRIES = EEA_COUNTRIES.filter((c) => !PRIORITY_COUNTRIES.includes(c));
+
 export const INTERESTS = [
-  ['buy-sell', 'Buy or sell crypto for the company'],
-  ['invoice', 'Settle supplier invoices'],
-  ['otc', 'OTC / larger trades'],
+  ['buy-sell', 'Buy or sell crypto'],
+  ['invoice', 'Pay invoices'],
+  ['otc', 'OTC Exchange (Large trades)'],
+  ['strategy', 'Crypto strategy for my business'],
   ['other', 'Something else'],
 ];
+
+export const CONTACT_CHANNELS = [
+  ['whatsapp', 'WhatsApp'],
+  ['telegram', 'Telegram'],
+  ['signal', 'Signal'],
+  ['email', 'Email'],
+  ['phone', 'Phone call'],
+];
+
+const HANDLE_REQUIRED = new Set(['whatsapp', 'telegram', 'signal']);
+
+const HANDLE_LABELS = {
+  whatsapp: 'WhatsApp number or username',
+  telegram: 'Telegram username',
+  signal: 'Signal number or username',
+};
 
 const VOLUMES = ['', 'Under €50,000', '€50,000 – €250,000', '€250,000 – €1,000,000', 'Over €1,000,000'];
 
@@ -50,6 +80,8 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
     name: '',
     email: '',
     phone: '',
+    contact_channel: '',
+    contact_handle: '',
     interest: defaultInterest,
     volume: '',
     asset: 'BTC',
@@ -68,8 +100,15 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
   }, [status]);
 
   const set = (k) => (e) => {
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+    const value = e.target.value;
+    setForm((f) => ({
+      ...f,
+      [k]: value,
+      ...(k === 'contact_channel' && !HANDLE_REQUIRED.has(value) ? { contact_handle: '' } : {}),
+    }));
+    if (errors[k] || (k === 'contact_channel' && errors.contact_handle)) {
+      setErrors((x) => ({ ...x, [k]: undefined, ...(k === 'contact_channel' ? { contact_handle: undefined } : {}) }));
+    }
   };
 
   const validate = () => {
@@ -78,7 +117,11 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
     if (!form.country) e.country = 'Select the country where the company is registered';
     if (!isValidName(form.name)) e.name = VALIDATION_MESSAGES.name;
     if (!isValidEmail(form.email)) e.email = VALIDATION_MESSAGES.email;
-    if (form.phone.trim() && !isValidPhone(form.phone)) e.phone = VALIDATION_MESSAGES.phone;
+    if (!isValidPhone(form.phone)) e.phone = VALIDATION_MESSAGES.phone;
+    if (!form.contact_channel) e.contact_channel = VALIDATION_MESSAGES.contact_channel;
+    if (HANDLE_REQUIRED.has(form.contact_channel) && (form.contact_handle || '').trim().length < 2) {
+      e.contact_handle = VALIDATION_MESSAGES.contact_handle;
+    }
     if (!privacyAck) e.privacy = 'Please confirm to continue';
     return e;
   };
@@ -107,10 +150,14 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         consent: true,
         extra: {
           ...extra,
-          form: 'apply-v2',
+          form: 'apply-v3',
           country: form.country,
           interest: form.interest,
           monthly_volume: form.volume,
+          contact_channel: form.contact_channel,
+          ...(HANDLE_REQUIRED.has(form.contact_channel)
+            ? { contact_handle: form.contact_handle.trim() }
+            : {}),
           ...(form.interest === 'otc' ? { asset: form.asset, side: form.side } : {}),
           privacy_notice_ack: 'yes',
           b2b_confirmed: 'yes',
@@ -131,15 +178,13 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <CheckCircle2 className="h-12 w-12 text-success mx-auto mb-4" />
         <h3 className="font-display text-xl font-bold mb-2">Application received</h3>
         <p className="text-sm text-muted-foreground max-w-sm mx-auto">
-          Thank you. Our team will review it and reply by email. Submitting an
-          application does not open an account; services start only after KYB checks and a signed
-          agreement.
+          Thank you. Our team will contact you immediately.
         </p>
       </div>
     );
   }
 
-  const outside = form.country === 'Other';
+  const needsHandle = HANDLE_REQUIRED.has(form.contact_channel);
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4">
@@ -150,9 +195,16 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <Field label="Country of registration" required error={errors.country}>
           <select className={input} value={form.country} onChange={set('country')}>
             <option value="">Select…</option>
-            {EEA_COUNTRIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
+            <optgroup label="Primary markets">
+              {PRIORITY_COUNTRIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Other EU / EEA">
+              {OTHER_EEA_COUNTRIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </optgroup>
             <option value="Other">Other country</option>
           </select>
         </Field>
@@ -162,9 +214,35 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <Field label="Work email" required error={errors.email}>
           <input className={input} type="email" value={form.email} onChange={set('email')} autoComplete="email" placeholder="jane@company.com" />
         </Field>
-        <Field label="Phone" error={errors.phone}>
+        <Field label="Phone" required error={errors.phone}>
           <input className={input} type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" placeholder="+49 30 1234567" />
         </Field>
+        <Field label="Preferred contact channel" required error={errors.contact_channel}>
+          <select className={input} value={form.contact_channel} onChange={set('contact_channel')}>
+            <option value="">Select…</option>
+            {CONTACT_CHANNELS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {needsHandle && (
+          <Field
+            label={HANDLE_LABELS[form.contact_channel]}
+            required
+            error={errors.contact_handle}
+            className={compact ? '' : 'sm:col-span-2'}
+          >
+            <input
+              className={input}
+              value={form.contact_handle}
+              onChange={set('contact_handle')}
+              autoComplete="off"
+              placeholder={form.contact_channel === 'telegram' ? '@company' : '+49 30 1234567'}
+            />
+          </Field>
+        )}
         <Field label="What do you need?" required>
           <select className={input} value={form.interest} onChange={set('interest')}>
             {INTERESTS.map(([v, l]) => (
@@ -204,15 +282,6 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
           <textarea className={`${input} resize-y`} rows={3} value={form.message} onChange={set('message')} placeholder="Briefly describe your use case" />
         </Field>
       </div>
-
-      {outside && (
-        <p className="text-xs text-muted-foreground border border-border rounded-lg p-3">
-          We currently review applications from companies registered in the EU/EEA. Applications from
-          other countries may be declined. We do not onboard customers residing in the United States,
-          do not provide services to UK citizens, and do not accept companies from high-risk or
-          sanctioned jurisdictions.
-        </p>
-      )}
 
       {/* Honeypot */}
       <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
@@ -257,14 +326,6 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
           'Submit application'
         )}
       </button>
-
-      <div className="space-y-2 text-[11px] leading-relaxed text-muted-foreground/80">
-        <p>
-          Submitting this form is a request to be contacted. It is not an offer of crypto-asset
-          services and does not open an account. {RISK_WARNING}
-        </p>
-        <p>{OPERATOR_STATEMENT}</p>
-      </div>
     </form>
   );
 }
