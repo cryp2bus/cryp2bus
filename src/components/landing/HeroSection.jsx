@@ -22,12 +22,12 @@ export default function HeroSection() {
               <span className="text-gradient">GET CRYPTO.</span>
             </h1>
             <p className="mt-4 sm:mt-5 text-base sm:text-lg text-muted-foreground max-w-lg">
-              Buy and sell crypto for your company, settle supplier invoices and request OTC quotes —
-              for businesses, not retail traders.
+              Buy and sell cryptocurrency for your company and business, pay invoices, or simply
+              request an over-the-counter exchange quote — for businesses across Europe, the UK and
+              the UAE.
             </p>
             <p className="mt-3 text-sm text-muted-foreground/80 max-w-lg">
-              Every client completes KYB before any transaction. Apply online and our team will get
-              back to you.
+              Tell us what you need, and our team will contact you immediately.
             </p>
             <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
               <Button
@@ -37,7 +37,7 @@ export default function HeroSection() {
                   openLeadModal({ source: 'hero-apply' })
                 }
               >
-                Apply for a business account
+                Apply for our services now
               </Button>
               <Link to="/how-it-works" className="w-full sm:w-auto">
                 <Button size="lg" variant="outline" className="w-full">
@@ -47,8 +47,7 @@ export default function HeroSection() {
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
               <span>Service fee from <span className="font-mono text-foreground font-semibold">0.5%</span></span>
-              <span>Businesses only, KYB required</span>
-              <span>EU/EEA companies</span>
+              <span>Europe, the UK and the UAE</span>
             </div>
           </div>
           <div

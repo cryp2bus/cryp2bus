@@ -1,17 +1,15 @@
-import { Link } from 'react-router-dom';
-
 const ITEMS = [
   {
-    title: 'Who can apply',
-    text: 'Companies registered in the EU/EEA that need crypto for legitimate business purposes. We do not serve retail customers.',
+    title: 'Europe',
+    text: 'We work with companies across Europe, with a focus on Germany, Italy, France, the Netherlands, Belgium and Austria.',
   },
   {
-    title: 'What we check',
-    text: 'Every company completes KYB. Directors and beneficial owners complete identity checks. We may ask about the source of funds and the purpose of transactions.',
+    title: 'United Kingdom and the UAE',
+    text: 'We also work with businesses in the United Kingdom and the United Arab Emirates.',
   },
   {
-    title: 'Who we cannot onboard',
-    text: 'Customers residing in the United States, UK citizens, companies from high-risk third countries and sanctioned persons, as set out in our AML Policy.',
+    title: 'What you can do',
+    text: 'Buy and sell crypto, pay invoices, request an OTC exchange quote, or build a crypto settlement model for your company.',
   },
 ];
 
@@ -20,13 +18,13 @@ export default function WhoCanApplySection() {
     <section className="py-20 border-t border-border">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-12">
-          <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Eligibility</div>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold">Built for companies, with KYB first</h2>
+          <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Markets</div>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold">
+            Built for businesses across Europe, the UK and the UAE
+          </h2>
           <p className="mt-4 text-sm text-muted-foreground">
-            Availability depends on regulatory requirements in your country and on the outcome of our checks.{' '}
-            <Link to="/legal/restricted" className="text-electric hover:underline">
-              Restricted countries
-            </Link>
+            Cryp2bus delivers cryptocurrency to the business world, making payments faster, more
+            cost-effective, and more flexible.
           </p>
         </div>
         <div className="grid md:grid-cols-3 gap-4">

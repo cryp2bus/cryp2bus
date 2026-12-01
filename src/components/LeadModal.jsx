@@ -52,15 +52,15 @@ function LeadModal({ onClose, source, title, message, extra, interest }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={title || 'Apply for a business account'}
+        aria-label={title || 'Apply for our services now'}
         className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-border bg-card p-5 sm:p-7"
       >
         <button type="button" onClick={onClose} aria-label="Close" className="absolute top-3 right-3 p-1.5 text-muted-foreground hover:text-foreground">
           <X className="h-5 w-5" />
         </button>
-        <h2 className="font-display text-xl font-bold pr-8">{title || 'Apply for a business account'}</h2>
+        <h2 className="font-display text-xl font-bold pr-8">{title || 'Apply for our services now'}</h2>
         <p className="text-sm text-muted-foreground mt-1 mb-5">
-          For companies only. Tell us about your business and we will get back to you by email.
+          Tell us what you need, and our team will contact you immediately.
         </p>
         <LeadForm source={source} defaultInterest={interest} initialMessage={message} extra={extra} compact />
       </div>
