@@ -26,7 +26,7 @@ export const ABOUT_PAGE = {
     },
     {
       title: 'Who we serve',
-      body: 'Companies registered in the EU/EEA, subject to regulatory requirements and the outcome of our checks.',
+      body: 'Companies worldwide, subject to KYB and AML checks and the outcome of our reviews.',
     },
     {
       title: 'Contact',

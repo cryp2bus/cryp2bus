@@ -23,8 +23,7 @@ export default function HeroSection() {
             </h1>
             <p className="mt-4 sm:mt-5 text-base sm:text-lg text-muted-foreground max-w-lg">
               Buy and sell cryptocurrency for your company and business, pay invoices, or simply
-              request an over-the-counter exchange quote — for businesses across Europe, the UK and
-              the UAE.
+              request an over-the-counter exchange quote — for businesses worldwide.
             </p>
             <p className="mt-3 text-sm text-muted-foreground/80 max-w-lg">
               Tell us what you need, and our team will contact you immediately.
@@ -47,7 +46,7 @@ export default function HeroSection() {
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
               <span>Service fee from <span className="font-mono text-foreground font-semibold">0.5%</span></span>
-              <span>Europe, the UK and the UAE</span>
+              <span>Businesses worldwide</span>
             </div>
           </div>
           <div
