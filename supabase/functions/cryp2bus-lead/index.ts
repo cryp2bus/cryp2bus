@@ -92,6 +92,7 @@ Deno.serve(async (req) => {
   const storedChannel = CHANNELS.has(channel) ? channel : null;
   const storedHandle = storedChannel && HANDLE_REQUIRED.has(storedChannel) ? handle : null;
 
+  // Country is free text (any jurisdiction). There is no server-side country allowlist.
   try {
     await sql`
       insert into cryp2bus.leads (company, country, name, email, phone, interest, monthly_volume, asset, side, message,

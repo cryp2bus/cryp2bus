@@ -11,7 +11,7 @@ export const FAQS = [
   },
   {
     q: 'Who can apply?',
-    a: 'Companies registered in the EU/EEA. Every company completes KYB, and directors and beneficial owners complete identity checks. We do not serve retail customers. We do not onboard customers residing in the United States, do not provide services to UK citizens, and do not accept companies from high-risk third countries or sanctioned persons.',
+    a: 'We review applications from companies worldwide. Every company completes KYB, and directors and beneficial owners complete identity checks. We do not serve retail customers. We do not onboard sanctioned persons or companies from comprehensively sanctioned jurisdictions, or from countries identified by the FATF as subject to a call for action, as set out on our Restricted Countries page. We may decline any application.',
   },
   {
     q: 'How do I start?',

@@ -5,26 +5,7 @@ import { isValidEmail, isValidName, isValidPhone, VALIDATION_MESSAGES } from '@/
 import { submitLead } from '@/lib/submitLead';
 import { trackMetaLead } from '@/lib/metaPixel';
 import { COMPANY } from '@/lib/company';
-
-export const PRIORITY_COUNTRIES = [
-  'Germany',
-  'Italy',
-  'France',
-  'Netherlands',
-  'Belgium',
-  'Austria',
-  'United Kingdom',
-  'United Arab Emirates',
-];
-
-export const EEA_COUNTRIES = [
-  'Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czech Republic', 'Denmark', 'Estonia',
-  'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Iceland', 'Ireland', 'Italy', 'Latvia',
-  'Liechtenstein', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Norway', 'Poland',
-  'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden',
-];
-
-const OTHER_EEA_COUNTRIES = EEA_COUNTRIES.filter((c) => !PRIORITY_COUNTRIES.includes(c));
+import { OTHER_COUNTRIES, PRIORITY_COUNTRIES } from '@/lib/countries';
 
 export const INTERESTS = [
   ['buy-sell', 'Buy or sell crypto'],
@@ -200,8 +181,8 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
                 <option key={c}>{c}</option>
               ))}
             </optgroup>
-            <optgroup label="Other EU / EEA">
-              {OTHER_EEA_COUNTRIES.map((c) => (
+            <optgroup label="All countries">
+              {OTHER_COUNTRIES.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </optgroup>

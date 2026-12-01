@@ -309,16 +309,16 @@ export const LEGAL_DOCS = {
   },
   restricted: {
     title: 'Restricted Countries',
-    updated: UPDATED,
+    updated: '2 December 2026',
     description: 'Who we cannot onboard and where Cryp2bus services are not available.',
     sections: [
       {
         title: '1. Who can apply',
-        text: 'We review applications from companies registered in the EU/EEA. Availability in a specific country depends on the regulatory requirements that apply there and on the outcome of our checks.',
+        text: 'We review applications from companies worldwide, subject to KYB and AML checks. Availability in a specific country depends on those checks, on the regulatory requirements that apply there, and on the outcome of our reviews. We may decline any application.',
       },
       {
         title: '2. Who we do not onboard',
-        text: 'In line with our AML Policy, we do not establish relationships with customers residing in the United States, do not provide services to UK citizens, and do not take on customers from high-risk third countries identified by the Financial Action Task Force or the European Commission, or customers whose registered office is in such a country. We do not onboard persons subject to international sanctions.',
+        text: 'We do not onboard persons subject to international sanctions, or companies whose registered office or place of business is in a comprehensively sanctioned jurisdiction, as identified on applicable EU, United Nations and OFAC sanctions lists. This includes, for example, North Korea, Iran, Syria, Cuba, and Russia-occupied regions of Ukraine. We also do not take on customers from countries identified by the Financial Action Task Force (FATF) as subject to a call for action. We may decline any application, in particular if KYB or AML checks cannot be completed.',
       },
       {
         title: '3. Changes',
