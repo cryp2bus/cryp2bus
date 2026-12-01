@@ -3,6 +3,8 @@ export const VALIDATION_MESSAGES = {
   email: 'Enter a valid email, e.g. name@company.com',
   phone: 'Enter a valid phone number with country code',
   company: 'Enter your company name',
+  contact_channel: 'Select how you prefer to be contacted',
+  contact_handle: 'Enter your WhatsApp, Telegram or Signal handle',
 };
 
 export function isValidName(name) {
