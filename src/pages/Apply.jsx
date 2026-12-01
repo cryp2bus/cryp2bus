@@ -4,7 +4,7 @@ import LeadForm from '@/components/lead/LeadForm';
 const OFFERS = [
   {
     icon: Zap,
-    text: 'Fast and easy account opening for businesses across Europe, the UK and the UAE.',
+    text: 'Fast and easy account opening for businesses worldwide.',
   },
   {
     icon: FileText,

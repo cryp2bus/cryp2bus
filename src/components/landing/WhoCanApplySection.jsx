@@ -1,15 +1,15 @@
 const ITEMS = [
   {
-    title: 'Europe',
-    text: 'We work with companies across Europe, with a focus on Germany, Italy, France, the Netherlands, Belgium and Austria.',
-  },
-  {
-    title: 'United Kingdom and the UAE',
-    text: 'We also work with businesses in the United Kingdom and the United Arab Emirates.',
+    title: 'Worldwide',
+    text: 'Fast and easy account opening for businesses worldwide.',
   },
   {
     title: 'What you can do',
     text: 'Buy and sell crypto, pay invoices, request an OTC exchange quote, or build a crypto settlement model for your company.',
+  },
+  {
+    title: 'For companies',
+    text: 'Cryp2bus is built for corporate workflows — buying and selling crypto, settling invoices and larger OTC trades.',
   },
 ];
 
@@ -20,7 +20,7 @@ export default function WhoCanApplySection() {
         <div className="text-center max-w-2xl mx-auto mb-12">
           <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Markets</div>
           <h2 className="font-display text-3xl sm:text-4xl font-bold">
-            Built for businesses across Europe, the UK and the UAE
+            Built for businesses worldwide
           </h2>
           <p className="mt-4 text-sm text-muted-foreground">
             Cryp2bus delivers cryptocurrency to the business world, making payments faster, more
