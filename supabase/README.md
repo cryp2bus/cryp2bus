@@ -49,11 +49,16 @@ The person is then asked to set up an authenticator app at the next sign-in.
 
   | Secret | Value |
   | --- | --- |
-  | `C2B_EMAIL_MODE` | `live` |
+  | `C2B_EMAIL_MODE` | `live` (leave unset or `log` to only write the outbox) |
   | `RESEND_API_KEY` | Resend API key for the verified cryp2bus.com domain |
-  | `C2B_EMAIL_FROM` | e.g. `Cryp2bus <no-reply@cryp2bus.com>` |
+  | `C2B_EMAIL_FROM` | e.g. `Cryp2bus <b2b@cryp2bus.com>` |
+  | `C2B_LEAD_NOTIFY_TO` | Comma-separated ops recipients for new landing applications (e.g. `ariel.kharan@gmail.com`) |
 
-  Deploy: `supabase functions deploy c2b-notify` (JWT verification on). The app calls it after each action.
+  Deploy: `supabase functions deploy c2b-notify` (JWT verification on). The cabinet calls it after each
+  action. The `cryp2bus-lead` function also queues a `lead.new` row (audience `ops`, Reply-To = the
+  applicant) after a successful insert and triggers the same function with the `x-c2b-cron` header so
+  a missing user session never drops the email. `c2b-cron` drains any leftover queued rows every 15
+  minutes. A notify failure is logged and never rolls back the lead.
 
 ## Release 3: team, deal messages and disputes, reference rates, GDPR, hardening
 
@@ -80,5 +85,5 @@ Migration `20261130170000_c2b_release3.sql`.
   `c2b_request_erasure` (notifies admins; handled manually within one month).
 - `c2b-cron` (JWT verification off) requires the `x-c2b-cron` header: function secret `C2B_CRON_SECRET`,
   same value in Vault as `c2b_cron_secret` (used by the `c2b-cron` pg_cron job, every 15 minutes).
-- `c2b-notify` additionally requires a signed-in user and only answers CORS for cryp2bus.com and local previews.
+- `c2b-notify` requires a signed-in user, or the `x-c2b-cron` header, and only answers CORS for cryp2bus.com and local previews.
 - The cabinet signs out after 15 minutes without activity in the back office and 60 minutes for clients.

@@ -2,6 +2,7 @@
 // 1. Reference rates: Kraken public ticker (mid of bid/ask) for EUR and USD, ECB reference FX for GBP and CHF.
 //    Public market data only; no personal data leaves the project.
 // 2. Storage purge: deletes files queued by the retention job (c2b_private.storage_purge).
+// 3. Email outbox: asks c2b-notify to drain queued messages (log-only until email secrets are live).
 // Auth: shared secret header x-c2b-cron (C2B_CRON_SECRET); JWT verification is off for this function.
 import postgres from "npm:postgres@3.4.5";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -71,11 +72,34 @@ async function purgeStorage() {
   return done;
 }
 
+
+async function drainNotifications() {
+  const base = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  const cron = Deno.env.get("C2B_CRON_SECRET") ?? "";
+  if (!base || !anon) throw new Error("missing url or anon key");
+  const res = await fetch(`${base}/functions/v1/c2b-notify`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${anon}`,
+      apikey: anon,
+      "x-c2b-cron": cron,
+    },
+    body: "{}",
+    signal: AbortSignal.timeout(20000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`notify ${res.status}: ${text.slice(0, 300)}`);
+  try { return JSON.parse(text); } catch { return text.slice(0, 300); }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method" }, 405);
   if (!safeEqual(req.headers.get("x-c2b-cron") ?? "", Deno.env.get("C2B_CRON_SECRET") ?? "")) return json({ error: "forbidden" }, 403);
   const out: Record<string, unknown> = {};
   try { out.rates = await refreshRates(); } catch (e) { out.rates_error = e instanceof Error ? e.message : String(e); }
   try { out.purged = await purgeStorage(); } catch (e) { out.purge_error = e instanceof Error ? e.message : String(e); }
+  try { out.notify = await drainNotifications(); } catch (e) { out.notify_error = e instanceof Error ? e.message : String(e); }
   return json(out);
 });
