@@ -1,6 +1,8 @@
 // Sends queued Cryp2bus status emails from public.c2b_notifications.
 // Safe by default: unless C2B_EMAIL_MODE=live and RESEND_API_KEY + C2B_EMAIL_FROM are set,
 // messages are only marked "logged" (nothing is sent).
+// Callable by a signed-in user (cabinet) or by an internal caller with x-c2b-cron
+// (same secret as c2b-cron), so the public lead form can drain the queue.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -16,19 +18,32 @@ function esc(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 }
 
+function safeEqual(a: string, b: string) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function isOps(claimed: { template?: string; audience?: string }) {
+  return claimed.template === "lead.new" || claimed.audience === "ops";
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin") ?? "";
   cors = {
     "Access-Control-Allow-Origin": ORIGINS.has(origin) ? origin : "https://cryp2bus.com",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-c2b-cron",
     Vary: "Origin",
   };
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  // Only signed-in users may trigger processing (the gateway also lets the publishable key through).
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const { data: who } = token ? await db.auth.getUser(token) : { data: { user: null } };
-  if (!who?.user) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: cors });
+  const isCron = safeEqual(req.headers.get("x-c2b-cron") ?? "", Deno.env.get("C2B_CRON_SECRET") ?? "");
+  if (!isCron) {
+    const { data: who } = token ? await db.auth.getUser(token) : { data: { user: null } };
+    if (!who?.user) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: cors });
+  }
   const live = Deno.env.get("C2B_EMAIL_MODE") === "live" && !!Deno.env.get("RESEND_API_KEY") && !!Deno.env.get("C2B_EMAIL_FROM");
 
   const { data: queued, error } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null).order("id").limit(50);
@@ -45,20 +60,32 @@ Deno.serve(async (req) => {
       logged++;
       continue;
     }
-    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
-      <p>${esc(claimed.body)}</p>
+    const bodyHtml = esc(claimed.body ?? "").replace(/\r\n|\n|\r/g, "<br>");
+    const html = isOps(claimed)
+      ? `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
+      <p>${bodyHtml}</p>
+      <p style="font-size:11px;color:#666">Cryp2bus internal notification. Reply to this email to contact the applicant.</p></div>`
+      : `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
+      <p>${bodyHtml}</p>
       <p><a href="${APP_URL}">Open the Cryp2bus cabinet</a></p>
       <p style="font-size:11px;color:#666">${esc(DISCLOSURE)}</p></div>`;
+    const text = isOps(claimed)
+      ? `${claimed.body}\n\nCryp2bus internal notification. Reply to this email to contact the applicant.`
+      : `${claimed.body}\n\n${APP_URL}\n\n${DISCLOSURE}`;
+    const payload: Record<string, unknown> = {
+      from: Deno.env.get("C2B_EMAIL_FROM"),
+      to: [claimed.to_email],
+      subject: claimed.subject,
+      html,
+      text,
+    };
+    if (claimed.reply_to && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(claimed.reply_to))) {
+      payload.reply_to = claimed.reply_to;
+    }
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: Deno.env.get("C2B_EMAIL_FROM"),
-        to: [claimed.to_email],
-        subject: claimed.subject,
-        html,
-        text: `${claimed.body}\n\n${APP_URL}\n\n${DISCLOSURE}`,
-      }),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
       await db.from("c2b_notifications").update({ status: "sent" }).eq("id", id);
