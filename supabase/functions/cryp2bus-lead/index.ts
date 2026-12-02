@@ -1,5 +1,7 @@
 // Cryp2bus website leads -> cryp2bus.leads (private schema, no public API access).
 // Contract (unchanged from the old webhook): POST text/plain JSON, reply {"result":"ok"}.
+// After a successful insert, queue an ops email (C2B_LEAD_NOTIFY_TO) and trigger c2b-notify.
+// A notify failure is logged and never fails the lead insert.
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 1 });
@@ -27,11 +29,108 @@ function cors(origin: string | null) {
 const s = (v: unknown, max = 500) =>
   v == null || String(v).trim() === "" ? null : String(v).trim().slice(0, max);
 const yes = (v: unknown) => v === true || v === "yes" || v === "true";
+const dash = (v: string | null) => v || "—";
 
 function phoneOk(v: string | null) {
   if (!v) return false;
   const digits = v.replace(/\D/g, "");
   return digits.length >= 8 && digits.length <= 15;
+}
+
+function recipientsFromEnv() {
+  return (Deno.env.get("C2B_LEAD_NOTIFY_TO") ?? "")
+    .split(/[,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 200);
+}
+
+function tbilisiStamp(d: Date) {
+  const stamp = d.toLocaleString("en-GB", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  return `${stamp} (Asia/Tbilisi)`;
+}
+
+async function enqueueLeadEmails(row: {
+  company: string | null;
+  country: string | null;
+  name: string | null;
+  email: string;
+  phone: string | null;
+  contact_channel: string | null;
+  contact_handle: string | null;
+  interest: string | null;
+  monthly_volume: string | null;
+  asset: string | null;
+  side: string | null;
+  message: string | null;
+  utm_source: string | null;
+  utm_campaign: string | null;
+  created_at: Date | string;
+}) {
+  const to = recipientsFromEnv();
+  if (!to.length) {
+    console.error("lead notify skipped: C2B_LEAD_NOTIFY_TO is empty");
+    return;
+  }
+  const company = dash(row.company);
+  const country = dash(row.country);
+  const subject = `New Cryp2bus application: ${company} (${country})`.replace(/[\r\n]+/g, " ").slice(0, 200);
+  const contact = row.contact_channel
+    ? row.contact_handle
+      ? `${row.contact_channel}: ${row.contact_handle}`
+      : row.contact_channel
+    : "—";
+  const created = tbilisiStamp(row.created_at instanceof Date ? row.created_at : new Date(row.created_at));
+  const body = [
+    "A new application was submitted on cryp2bus.com.",
+    "",
+    `Company: ${company}`,
+    `Country: ${country}`,
+    `Name: ${dash(row.name)}`,
+    `Email: ${row.email}`,
+    `Phone: ${dash(row.phone)}`,
+    `Contact: ${contact}`,
+    `Interest: ${dash(row.interest)}`,
+    `Side: ${dash(row.side)}`,
+    `Asset: ${dash(row.asset)}`,
+    `Monthly volume: ${dash(row.monthly_volume)}`,
+    `Message: ${dash(row.message)}`,
+    `UTM source: ${dash(row.utm_source)}`,
+    `UTM campaign: ${dash(row.utm_campaign)}`,
+    `Submitted: ${created}`,
+  ].join("\n");
+  for (const email of to) {
+    await sql`select c2b_private.enqueue_lead_notification(${email}, ${row.email}, ${subject}, ${body})`;
+  }
+  const base = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  const cron = Deno.env.get("C2B_CRON_SECRET") ?? "";
+  if (!base || !anon) {
+    console.error("lead notify trigger skipped: missing SUPABASE_URL or SUPABASE_ANON_KEY");
+    return;
+  }
+  const res = await fetch(`${base}/functions/v1/c2b-notify`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${anon}`,
+      apikey: anon,
+      "x-c2b-cron": cron,
+    },
+    body: "{}",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    console.error("lead notify trigger failed", res.status, (await res.text()).slice(0, 300));
+  }
 }
 
 Deno.serve(async (req) => {
@@ -91,24 +190,59 @@ Deno.serve(async (req) => {
 
   const storedChannel = CHANNELS.has(channel) ? channel : null;
   const storedHandle = storedChannel && HANDLE_REQUIRED.has(storedChannel) ? handle : null;
+  const company = s(d.company, 200);
+  const country = s(d.country, 100);
+  const name = s(d.name, 200);
+  const interest = s(d.interest, 50);
+  const volume = s(d.monthly_volume, 50);
+  const asset = s(d.asset, 20);
+  const side = s(d.side, 10);
+  const message = s(d.message, 4000);
+  const utmSource = s(d.utm_source, 200);
+  const utmCampaign = s(d.utm_campaign, 200);
 
   // Country is free text (any jurisdiction). There is no server-side country allowlist.
+  let inserted: { id: number; created_at: Date | string } | null = null;
   try {
-    await sql`
+    const rows = await sql`
       insert into cryp2bus.leads (company, country, name, email, phone, interest, monthly_volume, asset, side, message,
         contact_channel, contact_handle,
         privacy_notice_ack, b2b_confirmed, marketing_consent, source, form, project,
         utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, gclid, raw)
-      values (${s(d.company, 200)}, ${s(d.country, 100)}, ${s(d.name, 200)}, ${email}, ${phone},
-        ${s(d.interest, 50)}, ${s(d.monthly_volume, 50)}, ${s(d.asset, 20)}, ${s(d.side, 10)}, ${s(d.message, 4000)},
+      values (${company}, ${country}, ${name}, ${email}, ${phone},
+        ${interest}, ${volume}, ${asset}, ${side}, ${message},
         ${storedChannel}, ${storedHandle},
         ${yes(d.privacy_notice_ack) || yes(d.consent)}, ${yes(d.b2b_confirmed)}, ${yes(d.marketing_consent)},
         ${s(d.source, 200)}, ${formId}, ${s(d.project, 50)},
-        ${s(d.utm_source, 200)}, ${s(d.utm_medium, 200)}, ${s(d.utm_campaign, 200)}, ${s(d.utm_content, 200)},
-        ${s(d.utm_term, 200)}, ${s(d.fbclid, 300)}, ${s(d.gclid, 300)}, ${sql.json(d)})`;
+        ${utmSource}, ${s(d.utm_medium, 200)}, ${utmCampaign}, ${s(d.utm_content, 200)},
+        ${s(d.utm_term, 200)}, ${s(d.fbclid, 300)}, ${s(d.gclid, 300)}, ${sql.json(d)})
+      returning id, created_at`;
+    inserted = rows[0] as { id: number; created_at: Date | string };
   } catch (e) {
     console.error("insert failed", e instanceof Error ? e.message : e);
     return new Response(JSON.stringify({ result: "error", error: "storage" }), { status: 500, headers });
+  }
+
+  try {
+    await enqueueLeadEmails({
+      company,
+      country,
+      name,
+      email,
+      phone,
+      contact_channel: storedChannel,
+      contact_handle: storedHandle,
+      interest,
+      monthly_volume: volume,
+      asset,
+      side,
+      message,
+      utm_source: utmSource,
+      utm_campaign: utmCampaign,
+      created_at: inserted?.created_at ?? new Date(),
+    });
+  } catch (e) {
+    console.error("lead notify failed", e instanceof Error ? e.message : e);
   }
   return new Response(JSON.stringify({ result: "ok" }), { headers });
 });
