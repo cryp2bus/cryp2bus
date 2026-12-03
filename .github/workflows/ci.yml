@@ -1,0 +1,72 @@
+name: CI
+
+# Runs on every pull request and on pushes to develop. Does not deploy anything.
+# PROD deploy stays in deploy.yml (main only). TEST deploy lives in the separate
+# cryp2bus/cryp2bus-test repository and builds from develop.
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Lint and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - name: Build (PROD-like)
+        run: npm run build
+        env:
+          VITE_PROJECT_NAME: cryp2bus
+      - name: Build (TEST flavour)
+        run: npm run build
+        env:
+          VITE_PROJECT_NAME: cryp2bus
+          VITE_C2B_ENV: test
+          VITE_BASE: /cryp2bus-test/
+
+  database:
+    name: Migrations and SQL tests (local Supabase)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start local Postgres with all migrations
+        run: |
+          [ -f supabase/config.toml ] || supabase init --force --with-vscode-settings=false --with-intellij-settings=false || supabase init
+          supabase db start
+      - name: Run SQL tests
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: bash scripts/ci/run-sql-tests.sh
+
+  functions:
+    name: Edge functions type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - env:
+          DENO_NO_PACKAGE_JSON: '1'
+        run: |
+          for f in supabase/functions/*/index.ts; do
+            echo "check $f"; deno check --no-lock --node-modules-dir=none "$f"
+          done
