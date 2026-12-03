@@ -513,7 +513,7 @@ Prototype `escrow_released` maps to `release_prepared`/`completed`.
 
 ### 12.2 Fee engine
 One SQL function `c2b_compute_fees(amount, asset, seller_rate, buyer_rate, min_seller, min_buyer)` returning `numeric`,
-rounding half away from zero at **per-asset decimals** (fiat 2, USDT/USDC 6, BTC 8, ETH 8). Rates resolve client schedule → global → default 0.5%.
+rounding half away from zero at **per-asset decimals** (fiat 2, USDT/USDC 6, BTC 8, ETH 18 with 8 shown). Rates resolve client schedule → global → default 0.5%.
 Fees are snapshotted on the trade at activation (as in the prototype). The same function prices desk quotes. A TS copy in
 the SPA is only a preview and is tested against the SQL function with the prototype's test vectors. Floors and four-eyes on rate changes already exist in production.
 
