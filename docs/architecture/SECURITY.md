@@ -19,13 +19,18 @@ travel rule, reporting, outsourcing) are **TBC by counsel**.
 | Client admin (owner) | Company representative | Profile, KYB, wallets/IBANs, team, export | live (`c2b_members.role=admin`) |
 | Client trader (member) | Company staff | Requests, accept quotes, messages, disputes | live (`trader`) |
 | Client viewer | Company staff | Read only | live (`viewer`) |
-| Ops manager | Cryp2bus | Leads, quotes, prepare execution, messages | target (today part of "admin") |
-| Compliance officer | Cryp2bus | KYB decisions, screening results, dispute resolution, beneficiary review | target |
-| Admin | Cryp2bus | Fees, staff management, confirm execution, exports | live as single staff role |
+| Ops manager | Cryp2bus | Leads, quotes, prepare execution (maker), marketplace movements (maker), messages | live (`c2b_staff_roles.role=ops`) |
+| Compliance officer | Cryp2bus | KYB decisions, KYB documents, beneficiary review, confirm execution / movements (checker), dispute resolution | live (`compliance`) |
+| Admin | Cryp2bus | Everything above, fees, staff roles, feature flags | live (`admin`) |
 
 Segregation of duties **[live]**: execution needs two different staff; fee changes need proposer ≠ approver;
 dispute resolutions need proposer ≠ approver; staff cannot act on a company they belong to; staff cannot be client members.
-**[target]** map each of these to a specific role (e.g. maker = ops, checker = admin or compliance).
+**[live, Phase 4]** each back-office function requires one of the roles listed in `public.c2b_rpc_roles`
+(read-only table, visible to staff). `c2b_private.c2b_require_admin()` finds its caller in the PL/pgSQL call stack
+and checks the role; marketplace functions call `c2b_require_staff(roles)` directly. Existing staff got all three
+roles in the Phase 2 backfill, so narrowing a person = revoking roles with `c2b_admin_revoke_staff_role`.
+Map: quote / prepare execution → ops or admin; confirm execution, KYB, KYB documents, beneficiaries, GDPR export,
+desk and marketplace disputes → compliance or admin; reject request, open invoice → any role; global fees, flags → admin.
 
 ## 3. Row level security strategy
 
