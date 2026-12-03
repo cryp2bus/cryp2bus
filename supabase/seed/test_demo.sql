@@ -13,6 +13,9 @@ create temp table demo_u on commit drop as
 select email, id from auth.users where email like '%@demo.cryp2bus.test' or email like '%-demo.test';
 
 -- cleanup (cascade from companies)
+delete from public.mp_messages where trade_id in (select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
+delete from public.mp_case_evidence where trade_id in (select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
+delete from public.mp_cases where trade_id in (select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
 delete from public.mp_movements where trade_id in (select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
 delete from public.c2b_state_events where entity like 'mp\_%' and entity_id in (
   select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %')
@@ -174,7 +177,7 @@ create function pg_temp.act(p_email text) returns void language sql as $f$
 $f$;
 
 do $$
-declare o1 uuid; o2 uuid; o3 uuid; o4 uuid; f1 uuid; f2 uuid; f3 uuid; t1 uuid; t2 uuid; m uuid;
+declare o1 uuid; o2 uuid; o3 uuid; o4 uuid; o5 uuid; f1 uuid; f2 uuid; f3 uuid; f5 uuid; t1 uuid; t2 uuid; t3 uuid; m uuid; c uuid;
 begin
   if not public.c2b_feature_enabled('marketplace_enabled') then raise notice 'marketplace flag off: skipped'; return; end if;
   perform pg_temp.act('trader@nordlicht-demo.test');
@@ -209,5 +212,21 @@ begin
   m := public.mp_admin_prepare_movement(t2, 'release', 'demo-btc-release-0002', '');
   perform pg_temp.act('staff-admin-2@demo.cryp2bus.test');
   perform public.mp_admin_confirm_movement(m, true);
+  -- chat on trade 1
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  perform public.mp_post_trade_message(t1, 'Demo: transfer sent this morning, reference SEPA-DEMO-000123.');
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  perform public.mp_post_trade_message(t1, 'Demo: thanks, we will confirm as soon as it is on our statement.');
+  -- trade 3: disputed before the deposit, case open with evidence
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  o5 := public.mp_create_order('BTC', 'Bitcoin', 0.1, 'EUR', 82000, 'd2000000-0000-4000-8000-000000000002', null, 24, 72, 'Demo: disputed lot');
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  f5 := public.mp_place_offer(o5, 'd2000000-0000-4000-8000-000000000005', 24, '');
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  t3 := public.mp_activate_trade(f5);
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  perform public.mp_open_trade_dispute(t3, 'Demo: the seller asked us to pay before the deposit was confirmed.');
+  select id into c from public.mp_cases where trade_id = t3;
+  perform public.mp_add_evidence(c, 'Demo: the chat message asking for early payment.', null);
   perform set_config('request.jwt.claims', '', true);
 end $$;

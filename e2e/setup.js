@@ -1,0 +1,42 @@
+import fs from 'node:fs';
+import { STATE_FILE, api, env, totp } from './lib.js';
+
+// Creates fresh per-run users and fixtures on the TEST project with the service key.
+// Staff get TOTP enrolled; clients get approved companies with approved accounts.
+export default async function setup() {
+  const { url, service, anon } = env();
+  const run = Date.now().toString(36);
+  const password = `E2e-${run}-Pass9x`;
+  const mk = (who) => ({ email: `e2e-${run}-${who}@example.test`, password });
+  const users = { seller: mk('seller'), buyer: mk('buyer'), ops: mk('ops'), comp1: mk('comp1'), comp2: mk('comp2'), signup: mk('signup') };
+  for (const [who, u] of Object.entries(users)) {
+    if (who === 'signup') continue;
+    const created = await api('POST', `${url}/auth/v1/admin/users`, service, { email: u.email, password: u.password, email_confirm: true });
+    u.id = created.id;
+  }
+  const roles = { ops: 'ops', comp1: 'compliance', comp2: 'compliance' };
+  const enrolledStep = {};
+  for (const [who, role] of Object.entries(roles)) {
+    const u = users[who];
+    await api('POST', `${url}/rest/v1/c2b_admins`, service, { user_id: u.id, email: u.email });
+    await api('DELETE', `${url}/rest/v1/c2b_staff_roles?user_id=eq.${u.id}&role=neq.${role}`, service);
+    const session = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: u.email, password: u.password });
+    const factor = await api('POST', `${url}/auth/v1/factors`, anon, { factor_type: 'totp', friendly_name: 'e2e' }, session.access_token);
+    const challenge = await api('POST', `${url}/auth/v1/factors/${factor.id}/challenge`, anon, {}, session.access_token);
+    await api('POST', `${url}/auth/v1/factors/${factor.id}/verify`, anon, { challenge_id: challenge.id, code: totp(factor.totp.secret) }, session.access_token);
+    enrolledStep[u.email] = Math.floor(Date.now() / 30000);
+    u.totp = factor.totp.secret;
+  }
+  const companies = {};
+  for (const who of ['seller', 'buyer']) {
+    const u = users[who];
+    const [c] = await api('POST', `${url}/rest/v1/c2b_companies`, service,
+      { legal_name: `E2E ${who === 'seller' ? 'Seller' : 'Buyer'} ${run} GmbH`, owner_id: u.id, owner_email: u.email, status: 'approved' });
+    companies[who] = c.id;
+    await api('POST', `${url}/rest/v1/c2b_beneficiaries`, service, [
+      { company_id: c.id, created_by: u.id, kind: 'iban', label: `E2E EUR ${who}`, holder_name: c.legal_name, is_own: true, network: '', address: '', iban: 'DE89370400440532013000', status: 'approved' },
+      { company_id: c.id, created_by: u.id, kind: 'wallet', label: `E2E BTC ${who}`, holder_name: c.legal_name, is_own: true, network: 'Bitcoin', address: `bc1qe2e${who}${run}`.padEnd(42, '0'), iban: '', status: 'approved' },
+    ]);
+  }
+  fs.writeFileSync(STATE_FILE, JSON.stringify({ run, users, companies, enrolledStep }, null, 2), { mode: 0o600 });
+}

@@ -52,3 +52,10 @@ The `c2b-cron` job reads the functions base URL from Vault (`c2b_functions_url`,
 `https://<project-ref>.supabase.co/functions/v1`). Migration `20261203140000` copies the URL the job used before into
 Vault if the secret is missing, so applying it on PROD keeps PROD calling PROD. For a brand-new project create the
 Vault secret before (or right after) the migrations: `select vault.create_secret('<url>', 'c2b_functions_url');`
+
+## End-to-end tests
+
+`e2e/` holds a Playwright story (sign-up/login, desk request lifecycle, marketplace trade, dispute with two-person
+decision). It runs from the TEST site repository after each TEST deploy (`e2e.yml`, secret `C2B_E2E_SERVICE_KEY`
+there = TEST project secret key; never in this repository) or by hand, see `e2e/README.md`. Every run creates fresh
+`e2e-<run>-*@example.test` users and "E2E … GmbH" companies on TEST; they are synthetic and can be deleted any time.
