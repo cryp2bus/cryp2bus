@@ -45,3 +45,10 @@ Staff sign in with TOTP MFA, so each tester enrols an authenticator app on first
 
 ## Costs
 One extra Supabase project on the existing Pro organisation, on the smallest compute. The exact monthly amount is shown in Supabase billing. GitHub Pages and Actions on public repositories are free.
+
+## Cron target URL
+
+The `c2b-cron` job reads the functions base URL from Vault (`c2b_functions_url`, e.g.
+`https://<project-ref>.supabase.co/functions/v1`). Migration `20261203140000` copies the URL the job used before into
+Vault if the secret is missing, so applying it on PROD keeps PROD calling PROD. For a brand-new project create the
+Vault secret before (or right after) the migrations: `select vault.create_secret('<url>', 'c2b_functions_url');`
