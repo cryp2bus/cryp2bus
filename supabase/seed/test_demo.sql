@@ -13,6 +13,14 @@ create temp table demo_u on commit drop as
 select email, id from auth.users where email like '%@demo.cryp2bus.test' or email like '%-demo.test';
 
 -- cleanup (cascade from companies)
+delete from public.mp_movements where trade_id in (select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
+delete from public.c2b_state_events where entity like 'mp\_%' and entity_id in (
+  select id from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %')
+  union all select id from public.mp_orders where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %')
+  union all select f.id from public.mp_offers f join public.mp_orders o on o.id = f.order_id where o.seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
+delete from public.mp_trades where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %');
+delete from public.mp_offers where order_id in (select id from public.mp_orders where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %'));
+delete from public.mp_orders where seller_company_id in (select id from public.c2b_companies where legal_name like '% Demo %');
 delete from public.c2b_state_events where company_id in (select id from public.c2b_companies where legal_name like '% Demo %' or legal_name like 'Demo %');
 delete from public.c2b_disputes where company_id in (select id from public.c2b_companies where legal_name like '% Demo %' or legal_name like 'Demo %');
 delete from public.c2b_requests where company_id in (select id from public.c2b_companies where legal_name like '% Demo %' or legal_name like 'Demo %');
@@ -152,3 +160,54 @@ values
   ('Demo Solar Imports SRL', 'Italy', 'Demo Lead One', 'lead1@solar-demo.test', '+39 000 000 0001', 'Supplier invoice payments', 'EUR 100k–500k', 'USDT', 'buy', 'Demo: we pay suppliers in Asia monthly.', true, true, 'demo', 'apply-v3', 'cryp2bus', 'whatsapp', '+39 000 000 0001', '{"demo":true}', 'new', now() - interval '3 hours'),
   ('Demo Brussels Media SA', 'Belgium', 'Demo Lead Two', 'lead2@brussels-demo.test', '+32 000 00 00 02', 'OTC', 'EUR 1m+', 'BTC', 'sell', 'Demo: treasury diversification.', true, true, 'demo', 'apply-v3', 'cryp2bus', 'telegram', '@demo_lead_two', '{"demo":true}', 'contacted', now() - interval '1 day'),
   ('Demo London Analytics Ltd', 'United Kingdom', 'Demo Lead Three', 'lead3@london-demo.test', '+44 0000 000003', 'Buy and sell crypto', 'EUR 500k–1m', 'ETH', 'buy', 'Demo: quarterly purchases.', true, true, 'demo', 'apply-v3', 'cryp2bus', 'email', null, '{"demo":true}', 'invited', now() - interval '2 days');
+
+-- ---------- marketplace (only when the flag is on, i.e. TEST) ----------
+insert into public.c2b_settlement_wallets (asset, network, address, label) values
+  ('BTC', 'Bitcoin', 'bc1qdemo0operator0settlement0btc000000000', 'Demo operator BTC'),
+  ('USDT', 'Ethereum (ERC-20)', '0xDEMO0OPERATOR0SETTLEMENT0USDT0000000001', 'Demo operator USDT'),
+  ('ETH', 'Ethereum (ERC-20)', '0xDEMO0OPERATOR0SETTLEMENT0ETH00000000002', 'Demo operator ETH')
+on conflict do nothing;
+
+create function pg_temp.act(p_email text) returns void language sql as $f$
+  select set_config('request.jwt.claims', json_build_object('sub', (select id from auth.users where email = p_email), 'role', 'authenticated',
+    'aal', 'aal2', 'email', p_email)::text, true);
+$f$;
+
+do $$
+declare o1 uuid; o2 uuid; o3 uuid; o4 uuid; f1 uuid; f2 uuid; f3 uuid; t1 uuid; t2 uuid; m uuid;
+begin
+  if not public.c2b_feature_enabled('marketplace_enabled') then raise notice 'marketplace flag off: skipped'; return; end if;
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  o1 := public.mp_create_order('BTC', 'Bitcoin', 0.75, 'EUR', 81950, 'd2000000-0000-4000-8000-000000000002', null, 24, 72, 'Demo: treasury rebalancing');
+  o2 := public.mp_create_order('USDT', 'Ethereum (ERC-20)', 25000, 'EUR', 0.921, 'd2000000-0000-4000-8000-000000000002', null, 12, 48, 'Demo: supplier settlement');
+  o3 := public.mp_create_order('BTC', 'Bitcoin', 0.2, 'EUR', 82100, 'd2000000-0000-4000-8000-000000000002', null, 24, 72, 'Demo: small lot');
+  o4 := public.mp_create_order('ETH', 'Ethereum (ERC-20)', 5, 'EUR', 3095, 'd2000000-0000-4000-8000-000000000002', null, 24, 72, 'Demo: ETH lot');
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  f1 := public.mp_place_offer(o1, 'd2000000-0000-4000-8000-000000000005', 24, 'Demo: ready to pay today');
+  f2 := public.mp_place_offer(o3, 'd2000000-0000-4000-8000-000000000005', 24, '');
+  f3 := public.mp_place_offer(o2, 'd2000000-0000-4000-8000-000000000005', 24, 'Demo: pending offer');
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  t1 := public.mp_activate_trade(f1);
+  t2 := public.mp_activate_trade(f2);
+  -- trade 1: funded and paid, waiting for seller confirmation
+  perform pg_temp.act('staff-ops@demo.cryp2bus.test');
+  m := public.mp_admin_prepare_movement(t1, 'escrow_in', 'demo-btc-deposit-0001', 'Demo deposit seen on chain');
+  perform pg_temp.act('staff-compliance@demo.cryp2bus.test');
+  perform public.mp_admin_confirm_movement(m, true);
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  perform public.mp_report_payment(t1, 'SEPA-DEMO-000123');
+  -- trade 2: completed end to end
+  perform pg_temp.act('staff-ops@demo.cryp2bus.test');
+  m := public.mp_admin_prepare_movement(t2, 'escrow_in', 'demo-btc-deposit-0002', '');
+  perform pg_temp.act('staff-compliance@demo.cryp2bus.test');
+  perform public.mp_admin_confirm_movement(m, true);
+  perform pg_temp.act('owner@rotterdam-freight-demo.test');
+  perform public.mp_report_payment(t2, 'SEPA-DEMO-000124');
+  perform pg_temp.act('trader@nordlicht-demo.test');
+  perform public.mp_confirm_payment(t2);
+  perform pg_temp.act('staff-ops@demo.cryp2bus.test');
+  m := public.mp_admin_prepare_movement(t2, 'release', 'demo-btc-release-0002', '');
+  perform pg_temp.act('staff-admin-2@demo.cryp2bus.test');
+  perform public.mp_admin_confirm_movement(m, true);
+  perform set_config('request.jwt.claims', '', true);
+end $$;
