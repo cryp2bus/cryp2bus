@@ -10,6 +10,7 @@ import { LeadModalProvider } from '@/components/LeadModal';
 import CookieConsent from '@/components/CookieConsent';
 import UtmCapture from '@/components/UtmCapture';
 import MetaPixelPageView from '@/components/MetaPixelPageView';
+import TestEnvBanner from '@/components/TestEnvBanner';
 
 import SiteLayout from '@/components/site/SiteLayout';
 import Home from '@/pages/Home';
@@ -46,6 +47,7 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router basename={routerBasename}>
           <LeadModalProvider>
+            <TestEnvBanner />
             <CookieConsent />
             <UtmCapture />
             <MetaPixelPageView />
