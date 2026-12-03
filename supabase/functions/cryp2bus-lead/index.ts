@@ -11,6 +11,8 @@ const ALLOWED = new Set([
   "https://www.cryp2bus.com",
   "http://localhost:4173",
   "http://localhost:5173",
+  // Optional extra origins (TEST site), comma-separated; unset in PROD.
+  ...(Deno.env.get("C2B_ALLOWED_ORIGINS") ?? "").split(",").map((o) => o.trim()).filter(Boolean),
 ]);
 
 const CHANNELS = new Set(["whatsapp", "telegram", "signal", "email", "phone"]);
@@ -90,7 +92,7 @@ async function enqueueLeadEmails(row: {
     : "—";
   const created = tbilisiStamp(row.created_at instanceof Date ? row.created_at : new Date(row.created_at));
   const body = [
-    "A new application was submitted on cryp2bus.com.",
+    Deno.env.get("C2B_ENV") === "test" ? "[TEST] A new application was submitted on the TEST site." : "A new application was submitted on cryp2bus.com.",
     "",
     `Company: ${company}`,
     `Country: ${country}`,
@@ -215,7 +217,7 @@ Deno.serve(async (req) => {
         ${yes(d.privacy_notice_ack) || yes(d.consent)}, ${yes(d.b2b_confirmed)}, ${yes(d.marketing_consent)},
         ${s(d.source, 200)}, ${formId}, ${s(d.project, 50)},
         ${utmSource}, ${s(d.utm_medium, 200)}, ${utmCampaign}, ${s(d.utm_content, 200)},
-        ${s(d.utm_term, 200)}, ${s(d.fbclid, 300)}, ${s(d.gclid, 300)}, ${sql.json(d)})
+        ${s(d.utm_term, 200)}, ${s(d.fbclid, 300)}, ${s(d.gclid, 300)}, ${sql.json(d as Parameters<typeof sql.json>[0])})
       returning id, created_at`;
     inserted = rows[0] as { id: number; created_at: Date | string };
   } catch (e) {

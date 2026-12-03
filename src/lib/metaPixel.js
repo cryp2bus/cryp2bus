@@ -1,4 +1,5 @@
 import { hasAnalyticsConsent } from '@/lib/cookieConsent';
+import { IS_TEST_ENV } from '@/lib/c2bEnv';
 
 export const META_PIXEL_ID = '1490653782880679';
 
@@ -38,7 +39,7 @@ function installSnippet() {
  */
 export function trackMetaLead(params) {
   try {
-    if (typeof window === 'undefined' || !hasAnalyticsConsent()) return;
+    if (typeof window === 'undefined' || IS_TEST_ENV || !hasAnalyticsConsent()) return;
     const w = page();
     if (typeof w.fbq !== 'function') return;
     if (params) w.fbq('track', 'Lead', params);
@@ -50,7 +51,7 @@ export function trackMetaLead(params) {
 
 /** Load Meta Pixel and send PageView only after the visitor has accepted cookies. */
 export function trackMetaPageView() {
-  if (typeof window === 'undefined' || !hasAnalyticsConsent()) return;
+  if (typeof window === 'undefined' || IS_TEST_ENV || !hasAnalyticsConsent()) return;
   installSnippet();
   const key = `${window.location.pathname}${window.location.search}`;
   const now = Date.now();
