@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
+import { ArrowLeftRight, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppFooter, AppLogo, Loading } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
 import { cn } from '@/lib/utils';
+import { useFeatureFlag } from '@/lib/c2b/marketplace';
 
 const CLIENT_NAV = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -15,6 +16,16 @@ const CLIENT_NAV = [
   { to: '/app/team', label: 'Team', icon: Users },
   { to: '/app/security', label: 'Security', icon: ShieldCheck },
 ];
+
+const CLIENT_MARKET_NAV = { to: '/app/market', label: 'Marketplace', icon: Store };
+const ADMIN_MARKET_NAV = { to: '/app/admin/market', label: 'Marketplace queue', icon: Store };
+
+/** Marketplace entries appear only while the marketplace_enabled flag is on. */
+function withMarket(nav, item, on) {
+  if (!on) return nav;
+  const i = nav.findIndex((n) => n.to.endsWith('/requests'));
+  return [...nav.slice(0, i + 1), item, ...nav.slice(i + 1)];
+}
 
 const ADMIN_NAV = [
   { to: '/app/admin', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -37,12 +48,14 @@ function FullScreenLoading() {
 export function RequireArea({ area }) {
   const auth = useAppAuth();
   const location = useLocation();
+  const market = useFeatureFlag('marketplace_enabled');
   if (auth.loading) return <FullScreenLoading />;
   if (!auth.user) return <Navigate to={`/app/login?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (auth.mfa.needsChallenge || auth.mfa.mustEnroll) return <Navigate to="/app/mfa" replace />;
   if (area === 'admin' && !auth.isAdmin) return <Navigate to="/app" replace />;
   if (area === 'client' && auth.isAdmin) return <Navigate to="/app/admin" replace />;
-  return <AppLayout nav={area === 'admin' ? ADMIN_NAV : CLIENT_NAV} admin={area === 'admin'} />;
+  const nav = area === 'admin' ? withMarket(ADMIN_NAV, ADMIN_MARKET_NAV, market) : withMarket(CLIENT_NAV, CLIENT_MARKET_NAV, market);
+  return <AppLayout nav={nav} admin={area === 'admin'} />;
 }
 
 const IDLE_ADMIN_MS = 15 * 60 * 1000;
