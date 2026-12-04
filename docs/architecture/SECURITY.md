@@ -9,7 +9,7 @@ travel rule, reporting, outsourcing) are **TBC by counsel**.
 - TOTP MFA enabled. Staff rights apply only in an `aal2` session; clients who enrolled MFA see data only in `aal2` **[live]**.
 - JWT lifetime 1 h; idle sign-out 15 min (staff) and 60 min (clients) **[live]**.
 - Auth emails go through Resend SMTP (custom SMTP configured) **[live]**.
-- Captcha on Auth and lead form: not enabled **[gap]** → Cloudflare Turnstile or hCaptcha **[target]**.
+- Captcha on Auth and lead form: **[TEST, 4 Dec 2026]** Cloudflare Turnstile (public test keys) on sign-in, sign-up, password reset and the lead form; Supabase Auth captcha enabled on TEST; `cryp2bus-lead` verifies the token server-side when `TURNSTILE_SECRET_KEY` is set. PROD: off until the owner creates a Turnstile widget (see RELEASE_CHECKLIST_PROD.md).
 - Enforce MFA enrolment for all client owners before first request **[target]**.
 
 ## 2. Roles (RBAC)
@@ -57,9 +57,9 @@ desk and marketplace disputes → compliance or admin; reject request, open invo
 
 ## 6. CSP, headers and abuse protection
 
-- GitHub Pages cannot set response headers; no CSP meta tag is present in `index.html` **[gap]**.
+- GitHub Pages cannot set response headers. **[develop + TEST, 4 Dec 2026]** a build plugin adds `<meta http-equiv="Content-Security-Policy">` and `referrer` to every built page; inline JSON-LD allowed by sha256 hashes (no `'unsafe-inline'` for scripts); no CSP violations observed on the main pages. `frame-ancestors` needs real headers (proxy/CDN, DNS decision by the owner).
 - **[target]** `<meta http-equiv="Content-Security-Policy">` as interim (restrict `script-src`, `connect-src` to self, Supabase, Meta pixel if kept, provider SDK); long-term option: Cloudflare in front for real headers (HSTS, frame-ancestors, X-Content-Type-Options) — requires a DNS decision by the owner.
-- Lead intake: origin allowlist, input length limits, contact validation **[live]**. Add rate limit and captcha **[target]**.
+- Lead intake: origin allowlist, input length limits, contact validation **[live]**. **[TEST, 4 Dec 2026]** per-IP rate limit in the database (`c2b_private.edge_rate_limit`, default 5 per 10 min → 429) and Turnstile captcha added.
 - Per-user rate limits for invites, requests, beneficiaries, messages, disputes, exports **[live]**.
 - Signed URLs for KYB/invoice files, short-lived; file types and sizes limited **[live]**.
 
@@ -87,8 +87,8 @@ desk and marketplace disputes → compliance or admin; reject request, open invo
 | Malicious file upload | Malware to staff | Type/size limits, private bucket, signed URLs | AV scan on upload (provider or ClamAV function) |
 | XSS / supply chain in SPA | Session theft | React escaping, static site | CSP, dependency audit and lockfile CI, Dependabot |
 | Lead form spam / abuse | Noise, email bombing | Origin allowlist, validation | Captcha, rate limit, dedupe |
-| Webhook spoofing (target) | False KYB approval | — | HMAC verification, idempotency, replay window |
+| Webhook spoofing | False KYB approval | **[TEST]** `c2b-kyb-webhook`: HMAC `x-payload-digest` check (bad signature 401), idempotency by (provider, event_id); provider verdict advisory, human decision required | timestamp window / replay window |
 | Secret leakage | Full compromise | Secrets in Supabase/GitHub | Scanning, rotation, scoped keys |
 | Email spoofing of the brand | Phishing | Resend domain verified, DMARC | Move DMARC to quarantine after monitoring (DNS change by owner) |
-| Sanctioned counterparty | Regulatory breach | Manual review | KYT/sanctions screening by vendor |
+| Sanctioned counterparty | Regulatory breach | Manual review; **[TEST]** KYT screening (mock) on wallets, movements and desk execution holds the checker until compliance decides | real KYT vendor |
 | Data loss | Business stop | Provider backups | Verified PITR, restore drill |

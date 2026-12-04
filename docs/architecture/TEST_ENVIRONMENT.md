@@ -59,3 +59,13 @@ Vault secret before (or right after) the migrations: `select vault.create_secret
 decision). It runs from the TEST site repository after each TEST deploy (`e2e.yml`, secret `C2B_E2E_SERVICE_KEY`
 there = TEST project secret key; never in this repository) or by hand, see `e2e/README.md`. Every run creates fresh
 `e2e-<run>-*@example.test` users and "E2E … GmbH" companies on TEST; they are synthetic and can be deleted any time.
+
+## Phase 5 on TEST (4 Dec 2026)
+- Migrations `20261204100000`, `20261204110000`, `20261204120000` applied to TEST only.
+- Flags on TEST (set by SQL): `marketplace_enabled`, `kyb_provider_checks`, `kyt_screening` = on. Migration defaults are off.
+- Providers: `mock` / `mock` in `c2b_provider_settings`. Vault secret `c2b_environment` = `test` enables the KYB sandbox simulator.
+- Function secrets added on TEST (names): `C2B_KYB_WEBHOOK_SECRET`, `TURNSTILE_SECRET_KEY` (Cloudflare test secret), `C2B_LEAD_RATE_MAX` (30).
+- Supabase Auth captcha on TEST: enabled, provider Turnstile (test secret). API password sign-in needs a captcha token; e2e sends Cloudflare's dummy token.
+- TEST site repo variable `VITE_TURNSTILE_SITE_KEY` = Cloudflare public test sitekey (always passes).
+- E2E: `e2e/tests/acceptance.spec.js` — registration with captcha → KYB onboarding + provider GREEN + compliance approval → wallets KYT → desk request KYT →
+  marketplace settlement with KYT on the release → dispute → role access (client, ops, compliance, admin) → lead form captcha; plus `lifecycle.spec.js`.

@@ -80,3 +80,8 @@ flowchart LR
 ```
 
 Provider name is a column on the case/screening, so a vendor change does not need a schema change.
+
+## 7. Status on 4 Dec 2026
+- Adapters implemented behind `KybProvider` / `KytProvider` (see COMPLIANCE_PROVIDERS.md): mock (Sumsub-shaped KYB, signed webhook), Sumsub, mock KYT, Chainalysis, Elliptic.
+- TEST runs the mock providers. The Sumsub and KYT vendor classes are written against the public API descriptions and must be validated against the vendor sandbox once access exists.
+- Risk thresholds used to map vendor scores to clear / review / blocked are a proposal: **to be confirmed by counsel**.
