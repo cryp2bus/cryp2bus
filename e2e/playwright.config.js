@@ -17,6 +17,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     actionTimeout: 20_000,
     navigationTimeout: 45_000,
-    ...(process.env.C2B_E2E_CHROME ? { launchOptions: { executablePath: process.env.C2B_E2E_CHROME, args: ['--no-sandbox'] } } : {}),
+    // The real Turnstile widget issues dummy tokens to browsers that expose navigator.webdriver,
+    // so hide the automation flag. Run headed (xvfb-run -a npx playwright test --headed) on TEST.
+    launchOptions: {
+      args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
+      ...(process.env.C2B_E2E_CHROME ? { executablePath: process.env.C2B_E2E_CHROME } : {}),
+    },
   },
 });

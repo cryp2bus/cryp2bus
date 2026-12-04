@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, apiStaffSession, env, loadState, login, rpcAs, waitCaptcha } from '../lib.js';
+import { api, apiSessionViaAdminLink, apiStaffSession, env, loadState, login, rpcAs, waitCaptcha } from '../lib.js';
 
 // Acceptance story on TEST:
 //   registration (captcha) → KYB onboarding (profile + 7 documents) → provider KYB case (signed mock webhook GREEN)
@@ -349,24 +349,35 @@ test('role access: client cannot open the back office; ops cannot decide KYB or 
   expect(rolesRes.map((r) => r.role)).toEqual(['admin']);
 
   // a client cannot read provider cases or screenings
-  const cli = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: newcomer.email, password: newcomer.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });
+  const cliToken = await apiSessionViaAdminLink(newcomer.email);
   for (const t of ['c2b_kyb_cases', 'c2b_screenings']) {
-    const rows = await api('GET', `${url}/rest/v1/${t}?select=id`, anon, undefined, cli.access_token);
+    const rows = await api('GET', `${url}/rest/v1/${t}?select=id`, anon, undefined, cliToken);
     expect(rows).toEqual([]);
   }
 });
 
 test('public lead form: captcha required', async ({ request }) => {
-  const { url } = env();
+  const { url, anon } = env();
   const noToken = await request.post(`${url}/functions/v1/cryp2bus-lead`, {
     headers: { Origin: 'https://cryp2bus.github.io', 'Content-Type': 'text/plain;charset=utf-8' },
     data: JSON.stringify({ email: `e2e-${state.run}-lead@example.test`, company: 'E2E lead' }),
   });
   expect(noToken.status()).toBe(400);
   expect(await noToken.json()).toMatchObject({ error: 'captcha' });
-  const withToken = await request.post(`${url}/functions/v1/cryp2bus-lead`, {
-    headers: { Origin: 'https://cryp2bus.github.io', 'Content-Type': 'text/plain;charset=utf-8' },
-    data: JSON.stringify({ email: `e2e-${state.run}-lead@example.test`, company: 'E2E lead', captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' }),
+  // Real Turnstile secret on TEST: Cloudflare's dummy token and any bogus token must be rejected.
+  for (const tok of ['XXXX.DUMMY.TOKEN.XXXX', 'bogus-token-123']) {
+    const bad = await request.post(`${url}/functions/v1/cryp2bus-lead`, {
+      headers: { Origin: 'https://cryp2bus.github.io', 'Content-Type': 'text/plain;charset=utf-8' },
+      data: JSON.stringify({ email: `e2e-${state.run}-lead@example.test`, company: 'E2E lead', captcha_token: tok }),
+    });
+    expect(bad.status(), tok).toBe(400);
+    expect(await bad.json()).toMatchObject({ error: 'captcha' });
+  }
+  // Supabase Auth: password grant with a bogus captcha token is refused before credentials are checked.
+  const auth = await request.post(`${url}/auth/v1/token?grant_type=password`, {
+    headers: { apikey: anon, 'Content-Type': 'application/json' },
+    data: { email: newcomer.email, password: newcomer.password, gotrue_meta_security: { captcha_token: 'bogus-token-123' } },
   });
-  expect(withToken.status()).toBe(200);
+  expect(auth.status()).toBe(400);
+  expect(await auth.json()).toMatchObject({ error_code: 'captcha_failed' });
 });

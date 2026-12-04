@@ -84,6 +84,9 @@ export async function login(page, user, state) {
 export async function waitCaptcha(page) {
   const widget = page.getByTestId('turnstile');
   if ((await widget.count()) === 0) return;
+  // Real managed widget: it shows a checkbox that a person (or a headed browser) clicks.
+  await page.waitForTimeout(2500);
+  await clickTurnstile(page);
   await page.waitForFunction(() => {
     const el = document.querySelector('input[name="cf-turnstile-response"]');
     return el && el.value && el.value.length > 0;
@@ -93,7 +96,7 @@ export async function waitCaptcha(page) {
 /** Password sign-in plus TOTP step-up, so the API token is aal2 (staff functions require aal2). TEST only. */
 export async function apiStaffSession(user) {
   const { url, anon } = env();
-  const s = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: user.email, password: user.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });
+  const s = { access_token: await apiSessionViaAdminLink(user.email) };
   if (!user.totp) return s.access_token;
   const me = await api('GET', `${url}/auth/v1/user`, anon, undefined, s.access_token);
   const factor = (me.factors || []).find((f) => f.factor_type === 'totp' && f.status === 'verified');
@@ -110,4 +113,28 @@ export async function rpcAs(token, fn, args) {
     body: JSON.stringify(args),
   });
   return { status: res.status, body: await res.text() };
+}
+
+/**
+ * Session for an existing TEST user without a captcha token: the TEST service key generates a magic-link
+ * token hash (admin API) and it is verified. Used for fixture setup and API-level checks since the real
+ * Turnstile widget (4 Dec 2026) no longer accepts Cloudflare's dummy token. Browser logins still go
+ * through the widget. TEST only (env() refuses PROD).
+ */
+export async function apiSessionViaAdminLink(email) {
+  const { url, service, anon } = env();
+  const link = await api('POST', `${url}/auth/v1/admin/generate_link`, service, { type: 'magiclink', email });
+  const hashed = link.hashed_token || link.properties?.hashed_token;
+  const s = await api('POST', `${url}/auth/v1/verify`, anon, { type: 'magiclink', token_hash: hashed });
+  return s.access_token;
+}
+
+/** Clicks the Turnstile checkbox (managed widget) when it has not produced a token yet. */
+export async function clickTurnstile(page) {
+  const widget = page.getByTestId('turnstile').first();
+  if ((await widget.count()) === 0) return;
+  const has = await page.evaluate(() => Boolean(document.querySelector('input[name="cf-turnstile-response"]')?.value));
+  if (has) return;
+  const box = await widget.boundingBox();
+  if (box) await page.mouse.click(box.x + 22, box.y + Math.min(box.height, 71) / 2);
 }
