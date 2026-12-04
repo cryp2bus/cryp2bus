@@ -89,3 +89,25 @@ export async function waitCaptcha(page) {
     return el && el.value && el.value.length > 0;
   }, null, { timeout: 30_000 });
 }
+
+/** Password sign-in plus TOTP step-up, so the API token is aal2 (staff functions require aal2). TEST only. */
+export async function apiStaffSession(user) {
+  const { url, anon } = env();
+  const s = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: user.email, password: user.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });
+  if (!user.totp) return s.access_token;
+  const me = await api('GET', `${url}/auth/v1/user`, anon, undefined, s.access_token);
+  const factor = (me.factors || []).find((f) => f.factor_type === 'totp' && f.status === 'verified');
+  const ch = await api('POST', `${url}/auth/v1/factors/${factor.id}/challenge`, anon, {}, s.access_token);
+  const v = await api('POST', `${url}/auth/v1/factors/${factor.id}/verify`, anon, { challenge_id: ch.id, code: await freshTotp(user.totp) }, s.access_token);
+  return v.access_token;
+}
+
+export async function rpcAs(token, fn, args) {
+  const { url, anon } = env();
+  const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: anon, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  return { status: res.status, body: await res.text() };
+}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, env, loadState, login, waitCaptcha } from '../lib.js';
+import { api, apiStaffSession, env, loadState, login, rpcAs, waitCaptcha } from '../lib.js';
 
 // Acceptance story on TEST:
 //   registration (captcha) → KYB onboarding (profile + 7 documents) → provider KYB case (signed mock webhook GREEN)
@@ -307,7 +307,7 @@ test('marketplace dispute: evidence, two-person decision', async ({ browser }) =
   await expect(buyer.getByText('Cancelled').first()).toBeVisible();
 });
 
-test('role access: client cannot open the back office; ops cannot decide KYB or screenings', async ({ browser }) => {
+test('role access: client cannot open the back office; ops cannot decide KYB or screenings; admin can', async ({ browser }) => {
   const client = await as(browser, 'newcomer');
   await client.goto('app/admin/compliance');
   await expect(client.getByRole('heading', { name: 'Compliance checks' })).toHaveCount(0);
@@ -319,22 +319,34 @@ test('role access: client cannot open the back office; ops cannot decide KYB or 
   await expect(comp.getByTestId('kyb-cases')).toContainText(`E2E Newcomer ${state.run} GmbH`);
   await shot(comp, 'compliance-queue');
 
-  // server-side role checks with the ops token
+  // server-side role checks with aal2 API tokens (staff functions require the second factor,
+  // so an aal1 token would be refused for every role and prove nothing)
   const { url, anon } = env();
-  const ops = state.users.ops;
-  const session = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: ops.email, password: ops.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });
-  const call = async (fn, args) => {
-    const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
-      method: 'POST',
-      headers: { apikey: anon, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(args),
-    });
-    return { status: res.status, body: await res.text() };
-  };
-  const kyb = await call('c2b_admin_kyb_open_case', { p_company: companyId });
-  expect(kyb.status).toBeGreaterThanOrEqual(400);
-  const scr = await call('c2b_admin_rescreen', { p_subject_type: 'beneficiary', p_subject_id: companyId });
-  expect(scr.status).toBeGreaterThanOrEqual(400);
+  const opsToken = await apiStaffSession(state.users.ops);
+  const opsWallets = await api('GET', `${url}/rest/v1/c2b_beneficiaries?select=id&kind=eq.wallet&company_id=eq.${companyId}`, anon, undefined, opsToken);
+  expect(opsWallets.length).toBeGreaterThan(0);
+  const walletId = opsWallets[0].id;
+  for (const [fn, args] of [
+    ['c2b_admin_kyb_open_case', { p_company: companyId }],
+    ['c2b_admin_rescreen', { p_subject_type: 'beneficiary', p_subject_id: walletId }],
+  ]) {
+    const r = await rpcAs(opsToken, fn, args);
+    expect(r.status, `${fn}: ${r.body}`).toBeGreaterThanOrEqual(400);
+    expect(r.body).toContain('Staff role');
+  }
+
+  // admin: sees the compliance queue and may run provider actions (re-screen adds a screening row, mock provider)
+  const admin = await as(browser, 'admin');
+  await admin.goto('app/admin/compliance');
+  await expect(admin.getByRole('heading', { name: 'Compliance checks' })).toBeVisible();
+  await expect(admin.getByTestId('kyb-cases')).toContainText(`E2E Newcomer ${state.run} GmbH`);
+  await shot(admin, 'role-admin-compliance-queue');
+  const adminToken = await apiStaffSession(state.users.admin);
+  const bens = await api('GET', `${url}/rest/v1/c2b_beneficiaries?select=id&kind=eq.wallet&company_id=eq.${companyId}`, anon, undefined, adminToken);
+  const adminScreen = await rpcAs(adminToken, 'c2b_admin_rescreen', { p_subject_type: 'beneficiary', p_subject_id: bens[0].id });
+  expect(adminScreen.status, adminScreen.body).toBeLessThan(300);
+  const rolesRes = await api('GET', `${url}/rest/v1/c2b_staff_roles?select=role&user_id=eq.${state.users.admin.id}`, anon, undefined, adminToken);
+  expect(rolesRes.map((r) => r.role)).toEqual(['admin']);
 
   // a client cannot read provider cases or screenings
   const cli = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: newcomer.email, password: newcomer.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });

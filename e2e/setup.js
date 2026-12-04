@@ -8,13 +8,13 @@ export default async function setup() {
   const run = Date.now().toString(36);
   const password = `E2e-${run}-Pass9x`;
   const mk = (who) => ({ email: `e2e-${run}-${who}@example.test`, password });
-  const users = { seller: mk('seller'), buyer: mk('buyer'), ops: mk('ops'), comp1: mk('comp1'), comp2: mk('comp2'), signup: mk('signup') };
+  const users = { seller: mk('seller'), buyer: mk('buyer'), ops: mk('ops'), comp1: mk('comp1'), comp2: mk('comp2'), admin: mk('admin'), signup: mk('signup') };
   for (const [who, u] of Object.entries(users)) {
     if (who === 'signup') continue;
     const created = await api('POST', `${url}/auth/v1/admin/users`, service, { email: u.email, password: u.password, email_confirm: true });
     u.id = created.id;
   }
-  const roles = { ops: 'ops', comp1: 'compliance', comp2: 'compliance' };
+  const roles = { ops: 'ops', comp1: 'compliance', comp2: 'compliance', admin: 'admin' };
   const enrolledStep = {};
   for (const [who, role] of Object.entries(roles)) {
     const u = users[who];
