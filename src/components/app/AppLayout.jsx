@@ -30,6 +30,7 @@ function withMarket(nav, item, on) {
 const ADMIN_NAV = [
   { to: '/app/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/admin/companies', label: 'Companies / KYB', icon: ClipboardCheck },
+  { to: '/app/admin/compliance', label: 'Compliance checks', icon: ShieldCheck },
   { to: '/app/admin/beneficiaries', label: 'Wallets & IBANs', icon: Wallet },
   { to: '/app/admin/requests', label: 'Requests', icon: ArrowLeftRight },
   { to: '/app/admin/disputes', label: 'Disputes', icon: MessageSquareWarning },

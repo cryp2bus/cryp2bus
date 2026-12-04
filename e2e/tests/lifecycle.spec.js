@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loadState, login } from '../lib.js';
+import { loadState, login, waitCaptcha } from '../lib.js';
 
 // One serial story on the TEST site: sign-up/login, desk request lifecycle, marketplace trade lifecycle, dispute.
 test.describe.configure({ mode: 'serial' });
@@ -32,6 +32,7 @@ test('sign up, sign out, sign in', async ({ page }) => {
   await page.fill('#password', u.password);
   await page.fill('#confirm', u.password);
   await page.getByRole('checkbox').click();
+  await waitCaptcha(page);
   await page.click('button[type=submit]');
   await page.waitForURL(/\/app\/?$/);
   await expect(page.getByText(/company/i).first()).toBeVisible();

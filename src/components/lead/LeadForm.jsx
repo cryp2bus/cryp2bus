@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { isValidEmail, isValidName, isValidPhone, VALIDATION_MESSAGES } from '@/lib/formValidation';
-import { submitLead } from '@/lib/submitLead';
+import { LeadRejected, submitLead } from '@/lib/submitLead';
+import Turnstile, { CAPTCHA_ENABLED } from '@/components/security/Turnstile';
 import { trackMetaLead } from '@/lib/metaPixel';
 import { COMPANY } from '@/lib/company';
 import { OTHER_COUNTRIES, PRIORITY_COUNTRIES } from '@/lib/countries';
@@ -73,7 +74,10 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
   const [privacyAck, setPrivacyAck] = useState(false);
   const [marketing, setMarketing] = useState(false);
   const [errors, setErrors] = useState({});
-  const [status, setStatus] = useState('idle'); // idle | sending | done | error
+  const [status, setStatus] = useState('idle');
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaMsg, setCaptchaMsg] = useState('');
+  const captcha = useRef(null); // idle | sending | done | error
   const doneRef = useRef(null);
 
   useEffect(() => {
@@ -129,6 +133,7 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         message: form.message,
         source,
         consent: true,
+        captchaToken,
         extra: {
           ...extra,
           form: 'apply-v3',
@@ -149,6 +154,8 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
       setStatus('done');
     } catch (err) {
       console.error('Lead submission error:', err);
+      captcha.current?.reset();
+      setCaptchaMsg(err instanceof LeadRejected ? err.message : '');
       setStatus('error');
     }
   };
@@ -288,15 +295,17 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <span>Send me occasional product updates by email (optional, unsubscribe at any time).</span>
       </label>
 
+      <Turnstile ref={captcha} action="lead" onToken={setCaptchaToken} />
+
       {status === 'error' && (
         <p className="text-sm text-destructive" role="alert">
-          We could not send your application. Please try again or email {COMPANY.email}.
+          {captchaMsg || <>We could not send your application. Please try again or email {COMPANY.email}.</>}
         </p>
       )}
 
       <button
         type="submit"
-        disabled={status === 'sending'}
+        disabled={status === 'sending' || (CAPTCHA_ENABLED && !captchaToken)}
         className="w-full inline-flex items-center justify-center rounded-lg bg-electric hover:bg-electric/90 text-graphite font-semibold py-3 text-sm disabled:opacity-60"
       >
         {status === 'sending' ? (

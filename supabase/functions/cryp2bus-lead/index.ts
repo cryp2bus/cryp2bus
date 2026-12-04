@@ -135,6 +135,26 @@ async function enqueueLeadEmails(row: {
   }
 }
 
+async function sha256Hex(v: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyTurnstile(secret: string, token: string, ip: string): Promise<boolean> {
+  try {
+    const form = new FormData();
+    form.set("secret", secret);
+    form.set("response", token);
+    if (ip && ip !== "unknown") form.set("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form, signal: AbortSignal.timeout(8000) });
+    const data = await res.json();
+    return data?.success === true;
+  } catch (e) {
+    console.error("turnstile verify failed", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin");
   const headers = cors(origin);
@@ -158,9 +178,31 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ result: "error", error: "bad json" }), { status: 400, headers });
   }
 
+  // Rate limit per caller IP (hashed), sliding window. Defaults: 5 per 10 minutes.
+  const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
+  const ipHash = await sha256Hex(`lead:${ip}`);
+  const rlMax = Number(Deno.env.get("C2B_LEAD_RATE_MAX") ?? "5");
+  const rlMin = Number(Deno.env.get("C2B_LEAD_RATE_WINDOW_MIN") ?? "10");
+  try {
+    const rl = await sql`select c2b_private.edge_rate_limit('lead', ${ipHash}, ${rlMax}, ${rlMin} * interval '1 minute') as ok`;
+    if (rl[0] && rl[0].ok === false) {
+      return new Response(JSON.stringify({ result: "error", error: "rate_limited" }), { status: 429, headers: { ...headers, "Retry-After": String(rlMin * 60) } });
+    }
+  } catch (e) {
+    console.error("rate limit check failed", e instanceof Error ? e.message : e);
+  }
+
   // Honeypot: bots fill this hidden field; accept and drop.
   if (s(d.website_url, 200)) {
     return new Response(JSON.stringify({ result: "ok" }), { headers });
+  }
+
+  // Captcha (Cloudflare Turnstile), verified server-side. Enforced only when TURNSTILE_SECRET_KEY is set.
+  const captchaSecret = Deno.env.get("TURNSTILE_SECRET_KEY") ?? "";
+  if (captchaSecret) {
+    const token = s(d.captcha_token, 4000);
+    const ok = token ? await verifyTurnstile(captchaSecret, token, ip) : false;
+    if (!ok) return new Response(JSON.stringify({ result: "error", error: "captcha" }), { status: 400, headers });
   }
 
   const email = s(d.email, 200);

@@ -11,6 +11,7 @@ import {
 } from '@/lib/c2b/config';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
+import { ScreeningPanel } from '@/components/app/CompliancePanels';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -468,6 +469,7 @@ export function RequestDetail({ admin = false }) {
   const d = useLoad(async () => {
     const request = must(await supabase.from('c2b_requests').select(admin ? '*, c2b_companies(legal_name)' : '*').eq('id', id).maybeSingle());
     if (!request) return { request: null };
+    const screenings = admin ? must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'request').eq('subject_id', id).order('created_at', { ascending: false })) : [];
     const [messages, disputes] = await Promise.all([
       supabase.from('c2b_messages').select('*').eq('request_id', id).order('created_at'),
       supabase.from('c2b_disputes').select('*').eq('request_id', id).order('created_at'),
@@ -479,13 +481,13 @@ export function RequestDetail({ admin = false }) {
       role = must(await supabase.from('c2b_members').select('role').eq('user_id', auth.user.id).maybeSingle())?.role ?? null;
     }
     const { data: own } = admin ? await supabase.rpc('c2b_owns_company', { p_company: request.company_id }) : { data: false };
-    return { request, messages: must(messages), disputes: must(disputes), role, admins, own: Boolean(own) };
+    return { request, messages: must(messages), disputes: must(disputes), role, admins, own: Boolean(own), screenings };
   }, [id]);
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <FormError message={errorText(d.error)} />;
   const back = admin ? '/app/admin/requests?status=all' : '/app/requests';
   if (!d.data.request) return (<><PageHeading title="Request not found" /><Link className="text-sm text-electric hover:underline" to={back}>← Back</Link></>);
-  const { request: r, messages, disputes, role, admins, own } = d.data;
+  const { request: r, messages, disputes, role, admins, own, screenings } = d.data;
   const statusMeta = (admin ? ADMIN_REQUEST_STATUS : REQUEST_STATUS)[r.status];
   return (
     <>
@@ -504,6 +506,9 @@ export function RequestDetail({ admin = false }) {
           {r.note ? <div><dt className="text-xs text-muted-foreground">Client note</dt><dd>{r.note}</dd></div> : null}
         </dl>
       </Card>
+      {admin && (screenings?.length || ['awaiting_confirmation', 'executed'].includes(r.status))
+        ? <Card title="KYT screening"><ScreeningPanel subjectType="request" subjectId={r.id} rows={screenings ?? []} onDone={d.reload} title="Destination and transaction" /></Card>
+        : null}
       {admin
         ? <DisputeAdmin disputes={disputes} me={auth.user.id} own={own} admins={admins} onDone={d.reload} />
         : <DisputeClient request={r} disputes={disputes} trade={canDo(role, 'trade')} onDone={d.reload} />}

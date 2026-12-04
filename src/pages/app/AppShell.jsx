@@ -11,6 +11,7 @@ import {
 } from '@/pages/app/AdminPages';
 import { ClientTrades, MarketBoard, MarketMine, TradeRoom } from '@/pages/app/Marketplace';
 import { AdminMarket, AdminTrade } from '@/pages/app/AdminMarketplace';
+import AdminCompliance from '@/pages/app/AdminCompliance';
 
 function NotFound() {
   return (
@@ -52,6 +53,7 @@ export default function AppShell() {
           <Route index element={<AdminOverview />} />
           <Route path="companies" element={<AdminCompanies />} />
           <Route path="companies/:id" element={<AdminCompany />} />
+          <Route path="compliance" element={<AdminCompliance />} />
           <Route path="beneficiaries" element={<AdminBeneficiaries />} />
           <Route path="requests" element={<AdminRequests />} />
           <Route path="requests/:id" element={<RequestDetail admin />} />

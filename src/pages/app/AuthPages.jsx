@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -6,6 +6,7 @@ import { Field, TextInput } from '@/components/demo/Fields';
 import { AuthFrame, FormError, Notice } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
 import { appUrl, errorText, supabase } from '@/lib/c2b/supabase';
+import Turnstile, { CAPTCHA_ENABLED } from '@/components/security/Turnstile';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -29,6 +30,8 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const captcha = useRef(null);
   const [idle] = useState(() => {
     try { const v = sessionStorage.getItem('c2b_idle_signout'); sessionStorage.removeItem('c2b_idle_signout'); return Boolean(v); } catch { return false; }
   });
@@ -39,8 +42,13 @@ export function Login() {
     setError('');
     if (!EMAIL_RE.test(email.trim()) || !password) return setError('Enter your work email and password.');
     setPending(true);
-    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error: err } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
+    });
     setPending(false);
+    captcha.current?.reset();
     if (err) setError(errorText(err));
   };
 
@@ -60,7 +68,8 @@ export function Login() {
           <TextInput id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <div className="text-sm"><Link className="text-electric hover:underline" to="/app/forgot-password">Forgot password</Link></div>
-        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
+        <Turnstile ref={captcha} action="login" onToken={setCaptchaToken} />
+        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending || (CAPTCHA_ENABLED && !captchaToken)}>{pending ? 'Signing in…' : 'Sign in'}</Button>
       </form>
     </AuthFrame>
   );
@@ -73,6 +82,8 @@ export function Signup() {
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const captcha = useRef(null);
   if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -91,9 +102,14 @@ export function Signup() {
     const { data, error: err } = await supabase.auth.signUp({
       email: form.email.trim(),
       password: form.password,
-      options: { emailRedirectTo: appUrl('/app/login'), data: { terms_accepted_at: new Date().toISOString() } },
+      options: {
+        emailRedirectTo: appUrl('/app/login'),
+        data: { terms_accepted_at: new Date().toISOString() },
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     });
     setPending(false);
+    captcha.current?.reset();
     if (err) return setError(errorText(err));
     if (data.session) return; // auto-confirm projects sign in straight away
     setSent(true);
@@ -134,7 +150,8 @@ export function Signup() {
           </label>
           {errors.terms ? <p className="text-sm text-destructive" role="alert">{errors.terms}</p> : null}
         </div>
-        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending}>{pending ? 'Creating…' : 'Create account'}</Button>
+        <Turnstile ref={captcha} action="signup" onToken={setCaptchaToken} />
+        <Button type="submit" className="h-10 w-full font-semibold" disabled={pending || (CAPTCHA_ENABLED && !captchaToken)}>{pending ? 'Creating…' : 'Create account'}</Button>
       </form>
     </AuthFrame>
   );
@@ -144,10 +161,14 @@ export function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const [captchaToken, setCaptchaToken] = useState('');
   const submit = async (event) => {
     event.preventDefault();
     if (!EMAIL_RE.test(email.trim())) return setError('Enter a valid work email.');
-    const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: appUrl('/app/reset-password') });
+    const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: appUrl('/app/reset-password'),
+      ...(captchaToken ? { captchaToken } : {}),
+    });
     if (err && !/rate limit/i.test(err.message)) return setError(errorText(err));
     setDone(true);
   };
@@ -161,7 +182,8 @@ export function ForgotPassword() {
           <Field id="email" label="Work email">
             <TextInput id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
-          <Button type="submit" className="h-10 w-full">Send link</Button>
+          <Turnstile action="reset" onToken={setCaptchaToken} />
+          <Button type="submit" className="h-10 w-full" disabled={CAPTCHA_ENABLED && !captchaToken}>Send link</Button>
         </form>
       )}
       <p className="mt-4 text-sm"><Link className="text-electric hover:underline" to="/app/login">Back to sign in</Link></p>

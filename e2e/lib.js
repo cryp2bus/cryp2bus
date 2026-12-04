@@ -66,6 +66,7 @@ export async function login(page, user, state) {
   await page.goto('app/login');
   await page.fill('#email', user.email);
   await page.fill('#password', user.password);
+  await waitCaptcha(page);
   await page.click('button[type=submit]');
   if (user.totp) {
     await page.waitForURL(/\/app\/mfa/);
@@ -77,4 +78,14 @@ export async function login(page, user, state) {
   } else {
     await page.waitForURL(/\/app\/?$/);
   }
+}
+
+/** Wait until the Turnstile widget (if rendered) has produced a token and the submit button is enabled. */
+export async function waitCaptcha(page) {
+  const widget = page.getByTestId('turnstile');
+  if ((await widget.count()) === 0) return;
+  await page.waitForFunction(() => {
+    const el = document.querySelector('input[name="cf-turnstile-response"]');
+    return el && el.value && el.value.length > 0;
+  }, null, { timeout: 30_000 });
 }
