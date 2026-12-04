@@ -57,7 +57,7 @@ test('staff adds a lead and works it in the back office', async ({ browser }) =>
 
   // invite to cabinet
   await ops.getByTestId('lead-invite').click();
-  await expect(detail.getByText(/Invitation .*queued/)).toBeVisible();
+  await expect(detail.getByText(/^Invitation (with a personal sign-in link|queued with the cabinet sign-up link) queued/)).toBeVisible();
   await expect(detail.getByText('Invited').first()).toBeVisible();
   await expect(ops.getByTestId('lead-history')).toContainText('Invited');
   await ops.screenshot({ path: `${SHOTS}/test-v4-leads-detail.png`, fullPage: true });
