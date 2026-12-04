@@ -53,9 +53,21 @@ flowchart LR
   `c2b_private.provider_events` keyed by (provider, event_id): a replay is acknowledged and ignored.
 - **`c2b-compliance`** (JWT on, staff): `status`, `kyb_open`, `kyb_refresh`, `kyb_simulate`, `kyt_screen` through the
   edge adapters. The back office calls the SQL staff RPCs instead (the edge-to-edge hop failed from the browser).
-  Real vendors will be called from this function; the automatic SQL triggers use the mock scorer until a real vendor
-  is connected (a non-mock provider setting makes the SQL recorder refuse to invent a result: the edge adapter must
-  pass the normalised result).
+  Real vendors are called from edge functions through the adapters.
+
+### Automatic KYT triggers and real vendors (4 Dec 2026)
+- Mock (default): the SQL triggers screen directly with the mock scorer, as before.
+- Real vendor (`c2b_provider_settings` kind `kyt` = `chainalysis` or `elliptic`): the same triggers enqueue a job in
+  `c2b_private.kyt_jobs` and wake the edge worker `c2b-kyt-worker` (pg_net, header `x-c2b-cron` from Vault). pg_cron also
+  calls the worker every 2 minutes while jobs are open (retry; failed jobs are retried up to 5 times).
+- The worker claims jobs (`c2b_kyt_jobs_claim`), screens through the adapter selected by `C2B_KYT_PROVIDER` + vendor keys,
+  and stores the normalised result (`c2b_kyt_job_complete` → `c2b_screenings`). If the edge provider does not match the
+  job's provider (key missing), the job is marked failed and nothing is invented.
+- While a job is open or failed, `c2b_screening_blocks` is true for that subject, so the checker cannot confirm.
+- Staff "Re-screen" follows the same rule (mock: local result; vendor: queued job, returns null).
+- Back office → Compliance checks lists open / failed vendor jobs.
+- To go live with a vendor, no code change: set the vendor key secrets and `C2B_KYT_PROVIDER` on the edge functions, and set
+  `c2b_provider_settings` (`kyt`) to the same vendor. Vendor choice and thresholds: to be confirmed by counsel.
 
 ## 3. Back office
 - New page **Compliance checks** (`/app/admin/compliance`): providers and switches, KYB provider cases with verdicts,

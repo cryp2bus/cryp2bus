@@ -8,17 +8,18 @@ import { KYB_CASE_STATUS, KYB_VERDICT, SCREENING_RESULT } from '@/components/app
 // Back office → Compliance checks: provider KYB cases and KYT screening hits in one queue.
 export default function AdminCompliance() {
   const d = useLoad(async () => {
-    const [cases, screenings, flags, providers] = await Promise.all([
+    const [cases, screenings, flags, providers, jobs] = await Promise.all([
       supabase.from('c2b_kyb_cases').select('*, c2b_companies(legal_name, status)').order('created_at', { ascending: false }).limit(100),
       supabase.from('c2b_screenings').select('*').order('created_at', { ascending: false }).limit(200),
       supabase.from('c2b_feature_flags').select('key, enabled').in('key', ['kyb_provider_checks', 'kyt_screening']),
       supabase.from('c2b_provider_settings').select('kind, provider, mode'),
+      supabase.rpc('c2b_admin_kyt_jobs'),
     ]);
-    return { cases: must(cases), screenings: must(screenings), flags: must(flags), providers: must(providers) };
+    return { cases: must(cases), screenings: must(screenings), flags: must(flags), providers: must(providers), jobs: jobs.error ? [] : (jobs.data ?? []) };
   }, []);
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <FormError message={errorText(d.error)} />;
-  const { cases, screenings, flags, providers } = d.data;
+  const { cases, screenings, flags, providers, jobs } = d.data;
   const flag = Object.fromEntries(flags.map((f) => [f.key, f.enabled]));
   const prov = Object.fromEntries(providers.map((p) => [p.kind, p]));
   const hits = screenings.filter((s) => s.result !== 'clear');
@@ -56,6 +57,19 @@ export default function AdminCompliance() {
           </ul>
         )}
       </Card>
+      {jobs.length ? (
+        <Card title={`KYT vendor jobs waiting or failed (${jobs.length})`}>
+          <p className="mb-2 text-xs text-muted-foreground">Automatic screenings for a real KYT vendor. Until a job is done, confirmation of that item stays blocked.</p>
+          <ul className="divide-y divide-border text-sm" data-testid="kyt-jobs">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{j.subject_type} · {j.provider} · attempts {j.attempts}{j.last_error ? <span className="text-muted-foreground"> · {j.last_error}</span> : null}</span>
+                <span className="text-xs text-muted-foreground">{j.status} · {formatDate(j.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <Card title={`KYT screening hits (${hits.length})`}>
         {!hits.length ? <p className="text-sm text-muted-foreground">No screening hits.</p> : (
           <ul className="divide-y divide-border" data-testid="screening-hits">
