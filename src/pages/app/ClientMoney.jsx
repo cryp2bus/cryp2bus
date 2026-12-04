@@ -12,6 +12,7 @@ import {
   beneficiaryLine, canDo, crypto8, csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
 } from '@/lib/c2b/config';
 import { ALLOWED_MIME, INVOICE_BUCKET, MAX_FILE_BYTES, errorText, kickNotify, supabase, validIban } from '@/lib/c2b/supabase';
+import { useFeatureFlag } from '@/lib/c2b/marketplace';
 
 export function useBeneficiaries() {
   return useLoad(async () => must(await supabase.from('c2b_beneficiaries').select('*').order('created_at', { ascending: false })));
@@ -176,6 +177,71 @@ function InvoicePicker({ company, value, onChange }) {
   );
 }
 
+
+const norm = (v) => String(v ?? '').replace(/\s/g, '').toUpperCase();
+
+/** Feature flag invoice_ocr: read the uploaded invoice and suggest values; the client confirms before they are used. */
+function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
+  const [state, setState] = useState({ busy: false, error: '', data: null, applied: false });
+  const read = async () => {
+    setState({ busy: true, error: '', data: null, applied: false });
+    const { data, error, response } = await supabase.functions.invoke('c2b-invoice-ocr', { body: { path: invoice.path } });
+    if (error || !data?.extraction) {
+      let message = '';
+      try { message = (await response?.clone().json())?.error ?? ''; } catch { /* ignore */ }
+      return setState({ busy: false, error: message || 'Could not read the invoice automatically. Fill in the details manually.', data: null, applied: false });
+    }
+    setState({ busy: false, error: '', data: data.extraction, applied: false });
+  };
+  const x = state.data;
+  const match = x ? beneficiaries.find((b) => b.status === 'approved' && ((x.iban && b.kind === 'iban' && norm(b.iban) === norm(x.iban))
+    || (x.wallet && b.kind === 'wallet' && norm(b.address) === norm(x.wallet)))) : null;
+  const rows = x ? [
+    ['Amount', x.amount ? `${x.amount}${x.currency ? ` ${x.currency}` : ''}` : null],
+    ['Currency', x.currency],
+    ['Supplier / beneficiary', x.beneficiary],
+    ['IBAN', x.iban],
+    ['Wallet', x.wallet],
+    ['Invoice number', x.invoiceNumber],
+    ['Invoice date', x.invoiceDate],
+  ].filter(([, v]) => v) : [];
+  return (
+    <div className="mt-2 space-y-2" data-testid="invoice-ocr">
+      {!x ? (
+        <Button type="button" size="sm" variant="outline" disabled={state.busy} onClick={read} data-testid="invoice-ocr-read">
+          {state.busy ? 'Reading invoice…' : 'Read invoice automatically'}
+        </Button>
+      ) : (
+        <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm" data-testid="invoice-ocr-result">
+          <p className="font-medium">Suggested from the invoice {x.provider === 'mock' ? '(demo reader)' : ''}</p>
+          {rows.length ? (
+            <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              {rows.map(([k, v]) => (
+                <div key={k} className="flex gap-2"><dt className="text-muted-foreground">{k}:</dt><dd className="break-all">{v}</dd></div>
+              ))}
+            </dl>
+          ) : <p className="mt-1 text-muted-foreground">{x.note || 'Nothing could be read. Fill in the details manually.'}</p>}
+          {x.iban || x.wallet ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {match ? `Matches your approved beneficiary: ${beneficiaryLine(match).slice(0, 80)}` : 'No approved beneficiary matches this IBAN / wallet. Add it under Wallets & accounts if needed.'}
+            </p>
+          ) : null}
+          <p className="mt-2 text-xs text-muted-foreground">Check the values against the invoice before you send the request.</p>
+          <div className="mt-2 flex gap-2">
+            {rows.length ? (
+              <Button type="button" size="sm" disabled={state.applied} onClick={() => { onApply(x, match); setState((s) => ({ ...s, applied: true })); }} data-testid="invoice-ocr-apply">
+                {state.applied ? 'Applied' : 'Use these values'}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="ghost" onClick={() => setState({ busy: false, error: '', data: null, applied: false })}>Dismiss</Button>
+          </div>
+        </div>
+      )}
+      {state.error ? <p className="text-xs text-destructive" role="alert">{state.error}</p> : null}
+    </div>
+  );
+}
+
 function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   const [form, setForm] = useState(EMPTY_REQUEST);
   const [invoice, setInvoice] = useState(null);
@@ -186,6 +252,16 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   const options = beneficiaries.filter((b) => b.status === 'approved' && kind.kinds.includes(b.kind));
   const selected = options.find((b) => b.id === form.beneficiary);
   const bankPayout = form.kind === 'payment' && selected?.kind === 'iban';
+  const ocrOn = useFeatureFlag('invoice_ocr');
+  const applyOcr = (x, match) => setForm((f) => ({
+    ...f,
+    amount: x.amount ? String(x.amount) : f.amount,
+    amount_unit: x.amount ? 'fiat' : f.amount_unit,
+    fiat: x.currency && FIAT.includes(x.currency) ? x.currency : f.fiat,
+    invoice_number: x.invoiceNumber || f.invoice_number,
+    invoice_date: x.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(x.invoiceDate) ? x.invoiceDate : f.invoice_date,
+    beneficiary: match ? match.id : f.beneficiary,
+  }));
   const submit = async (event) => {
     event.preventDefault();
     setError('');
@@ -240,7 +316,10 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           ) : null}
           {form.kind === 'payment' ? (
             <>
-              <div className="sm:col-span-2"><InvoicePicker company={company} value={invoice} onChange={setInvoice} /></div>
+              <div className="sm:col-span-2">
+                <InvoicePicker company={company} value={invoice} onChange={setInvoice} />
+                {ocrOn && invoice ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyOcr} /> : null}
+              </div>
               <Field id="invoice_number" label="Invoice number"><TextInput id="invoice_number" value={form.invoice_number} onChange={set('invoice_number')} /></Field>
               <Field id="invoice_date" label="Invoice date"><TextInput id="invoice_date" type="date" value={form.invoice_date} onChange={set('invoice_date')} /></Field>
             </>
