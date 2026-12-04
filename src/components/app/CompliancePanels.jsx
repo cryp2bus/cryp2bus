@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Field, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, FormError, Notice } from '@/components/app/AppChrome';
 import { errorText, supabase } from '@/lib/c2b/supabase';
+import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { formatDate } from '@/lib/c2b/config';
 
 // Back-office panels for provider checks (ADR 0006): KYB provider case and KYT screenings.
@@ -27,6 +28,8 @@ export const SCREENING_RESULT = {
 };
 
 export function KybProviderCard({ company, cases, onDone }) {
+  const roles = useStaffRoles();
+  const canCompliance = staffCan(roles, ['compliance', 'admin']);
   const [error, setError] = useState('');
   const [pending, setPending] = useState('');
   const kase = cases?.[0];
@@ -57,7 +60,7 @@ export function KybProviderCard({ company, cases, onDone }) {
           <p className="text-sm text-muted-foreground">
             No provider case yet. A case opens automatically when the company submits, while the “kyb_provider_checks” switch is on.
           </p>
-          {company.status === 'submitted' ? (
+          {company.status === 'submitted' && canCompliance ? (
             <Button size="sm" variant="outline" disabled={Boolean(pending)} onClick={() => run('open', { action: 'kyb_open', company_id: company.id })}>
               {pending === 'open' ? 'Opening…' : 'Open provider case'}
             </Button>
@@ -78,7 +81,7 @@ export function KybProviderCard({ company, cases, onDone }) {
             {kase.decision ? <div><dt className="text-muted-foreground">Compliance decision</dt><dd>{kase.decision} · {formatDate(kase.decided_at)}</dd></div> : null}
           </dl>
           {kase.provider_verdict === 'red' ? <Notice tone="red">The provider returned RED. Review the documents before approving.</Notice> : null}
-          {kase.provider === 'mock' && kase.status !== 'decided' ? (
+          {canCompliance && kase.provider === 'mock' && kase.status !== 'decided' ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-3">
               <span className="text-xs text-muted-foreground">Sandbox simulator (mock provider, TEST only): provider webhook result</span>
               {['green', 'retry', 'red'].map((o) => (
@@ -101,6 +104,8 @@ export function screeningBlocks(rows) {
 }
 
 export function ScreeningPanel({ subjectType, subjectId, rows, onDone, title = 'KYT screening' }) {
+  const roles = useStaffRoles();
+  const canCompliance = staffCan(roles, ['compliance', 'admin']);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [pending, setPending] = useState(false);
@@ -148,8 +153,8 @@ export function ScreeningPanel({ subjectType, subjectId, rows, onDone, title = '
       {blocks ? <Notice tone="amber">Screening hit: confirmation stays blocked until compliance records a screening decision.</Notice> : null}
       <FormError message={error} />
       <div className="mt-2 flex flex-wrap items-end gap-2">
-        <Button size="sm" variant="outline" disabled={pending} onClick={rescreen}>Re-screen</Button>
-        {latest && !latest.decision && latest.result !== 'clear' ? (
+        {canCompliance ? <Button size="sm" variant="outline" disabled={pending} onClick={rescreen}>Re-screen</Button> : null}
+        {canCompliance && latest && !latest.decision && latest.result !== 'clear' ? (
           <>
             <Field id={`scr-note-${latest.id}`} label="Decision note"><TextInput id={`scr-note-${latest.id}`} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             <Button size="sm" disabled={pending || note.trim().length < 5} onClick={() => decide('cleared')}>Clear screening</Button>

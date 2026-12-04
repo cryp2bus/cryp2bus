@@ -9,12 +9,12 @@ import { crypto8, formatDate, money } from '@/lib/c2b/config';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { MOVEMENT_PURPOSE, MOVEMENT_STATUS, TRADE_STATUS } from '@/lib/c2b/marketplace';
 import { ScreeningPanel } from '@/components/app/CompliancePanels';
+import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
+
+export { useStaffRoles };
 
 const TRADE_SELECT = '*, seller:c2b_companies!mp_trades_seller_company_id_fkey(legal_name), buyer:c2b_companies!mp_trades_buyer_company_id_fkey(legal_name)';
 
-export function useStaffRoles() {
-  return useLoad(async () => must(await supabase.rpc('c2b_my_staff_roles')) ?? []);
-}
 
 function RolesLine({ roles }) {
   return <p className="text-xs text-muted-foreground">Your roles: {roles?.length ? roles.join(', ') : 'none'} · ops records (maker), compliance confirms (checker), admin can do both but never on the same item.</p>;
@@ -36,6 +36,8 @@ function useRpc(onDone) {
 }
 
 function MovementRow({ m, me, onDone }) {
+  const roles = useStaffRoles();
+  const canCheck = staffCan(roles, ['compliance', 'admin']);
   const [reason, setReason] = useState('');
   const { error, pending, run } = useRpc(onDone);
   const scr = useLoad(async () => must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'movement').eq('subject_id', m.id).order('created_at', { ascending: false })), [m.id, m.kyt_status]);
@@ -50,7 +52,8 @@ function MovementRow({ m, me, onDone }) {
       {m.status === 'prepared' ? (
         <div className="mt-2 space-y-2">
           <FormError message={error} />
-          {m.prepared_by === me ? <Notice tone="amber">You recorded this movement. Another staff member (compliance or admin) must confirm it.</Notice> : (
+          {m.prepared_by === me ? <Notice tone="amber">You recorded this movement. Another staff member (compliance or admin) must confirm it.</Notice>
+            : !canCheck ? <p className="text-xs text-muted-foreground">Confirmation (checker) needs the compliance or admin role.</p> : (
             <Button size="sm" disabled={pending} onClick={() => run('mp_admin_confirm_movement', { p_movement: m.id, p_approve: true, p_reason: null })}>Confirm (checker)</Button>
           )}
           <div className="flex flex-wrap items-end gap-2">
@@ -64,6 +67,7 @@ function MovementRow({ m, me, onDone }) {
 }
 
 function PrepareMovement({ trade, cases, onDone }) {
+  const roles = useStaffRoles();
   const resolved = cases.find((c) => c.status === 'resolved');
   const suggested = trade.status === 'activated' ? 'escrow_in'
     : trade.status === 'payment_confirmed' ? 'release'
@@ -74,6 +78,9 @@ function PrepareMovement({ trade, cases, onDone }) {
   const [note, setNote] = useState('');
   const { error, pending, run } = useRpc(() => { setTx(''); setNote(''); onDone(); });
   if (!suggested && trade.status !== 'escrow_funded') return null;
+  if (!staffCan(roles, ['ops', 'admin'])) {
+    return <p className="mt-4 text-xs text-muted-foreground">Recording a movement (maker) needs the ops or admin role.</p>;
+  }
   return (
     <div className="mt-4 space-y-3 rounded-xl border border-border p-3">
       <p className="text-sm font-medium">Record a movement (maker: ops or admin)</p>
@@ -94,13 +101,15 @@ function PrepareMovement({ trade, cases, onDone }) {
 
 function FlagsCard() {
   const auth = useAppAuth();
+  const roles = useStaffRoles();
+  const isAdminRole = staffCan(roles, ['admin']);
   const data = useLoad(async () => ({
     flags: must(await supabase.from('c2b_feature_flags').select('*').order('key')),
     changes: must(await supabase.from('c2b_feature_flag_changes').select('*').order('proposed_at', { ascending: false }).limit(20)),
   }));
   const [reason, setReason] = useState('');
   const { error, pending, run } = useRpc(() => { setReason(''); data.reload(); });
-  if (!data.data) return null;
+  if (!data.data || !isAdminRole) return null;
   return (
     <Card title="Feature flags (two admins)">
       <FormError message={error} />
