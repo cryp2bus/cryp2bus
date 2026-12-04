@@ -15,6 +15,7 @@ import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supab
 import { HistoryTable, useHistoryFilter } from '@/pages/app/ClientMoney';
 import { KybProviderCard, ScreeningPanel } from '@/components/app/CompliancePanels';
 import { Download } from 'lucide-react';
+import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 
 function useAdmins() {
   return useLoad(async () => {
@@ -116,6 +117,7 @@ export function AdminCompanies() {
 
 export function AdminCompany() {
   const { id } = useParams();
+  const staffRoles = useStaffRoles();
   const auth = useAppAuth();
   const admins = useAdmins();
   const d = useLoad(async () => ({
@@ -190,6 +192,8 @@ export function AdminCompany() {
           <FormError message={error} />
           {own ? (
             <Notice tone="amber">This is your own company. Another admin has to review it.</Notice>
+          ) : !staffCan(staffRoles, ['compliance', 'admin']) ? (
+            <p className={ROLE_HINT}>The KYB decision needs the compliance or admin role.</p>
           ) : (
             <div className="space-y-4">
               <Field id="reason" label="Comment for the client" hint="Required when sending back. Shown to the client.">
@@ -220,7 +224,10 @@ export function AdminCompany() {
   );
 }
 
+const ROLE_HINT = 'text-xs text-muted-foreground';
+
 function QuoteForm({ request, fees, onDone }) {
+  const roles = useStaffRoles();
   const [rate, setRate] = useState('');
   const [fee, setFee] = useState(String(fees?.default_fee_pct ?? 0.5));
   const [spread, setSpread] = useState(String(fees?.default_spread_pct ?? 0));
@@ -259,12 +266,17 @@ function QuoteForm({ request, fees, onDone }) {
           ))}
         </p>
       ) : null}
-      <Button size="sm" disabled={pending || !preview} onClick={submit}>{pending ? 'Sending…' : 'Send quote to client'}</Button>
+      {staffCan(roles, ['ops', 'admin'])
+        ? <Button size="sm" disabled={pending || !preview} onClick={submit}>{pending ? 'Sending…' : 'Send quote to client'}</Button>
+        : <p className={ROLE_HINT}>Sending a quote needs the ops or admin role.</p>}
     </div>
   );
 }
 
 function RequestActions({ request, me, adminEmails, fees, onDone }) {
+  const roles = useStaffRoles();
+  const canMake = staffCan(roles, ['ops', 'admin']);
+  const canCheck = staffCan(roles, ['compliance', 'admin']);
   const [tx, setTx] = useState('');
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
@@ -337,7 +349,8 @@ function RequestActions({ request, me, adminEmails, fees, onDone }) {
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setMode('execute')}>I executed the transfer</Button>
+            {canMake ? <Button size="sm" onClick={() => setMode('execute')}>I executed the transfer</Button>
+              : <p className={ROLE_HINT}>Recording the execution (maker) needs the ops or admin role.</p>}
             <Button size="sm" variant="outline" onClick={() => setMode('reject')}>Reject</Button>
           </div>
         )}
@@ -364,12 +377,14 @@ function RequestActions({ request, me, adminEmails, fees, onDone }) {
             </div>
           </div>
         ) : (
+          !canCheck ? <p className={ROLE_HINT}>Confirmation (checker) needs the compliance or admin role.</p> : (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={pending} onClick={() => call('c2b_admin_confirm_execution', { p_request: request.id, p_approve: true }, `Confirm that ${request.ref} was executed with reference ${request.tx_reference}?`)}>
               Confirm executed
             </Button>
             <Button size="sm" variant="outline" onClick={() => setMode('return')}>Something is wrong</Button>
           </div>
+          )
         )}
       </div>
     );
@@ -506,6 +521,8 @@ export function AdminBeneficiaries() {
   const [reasons, setReasons] = useState({});
   const [error, setError] = useState('');
   const auth = useAppAuth();
+  const staffRoles = useStaffRoles();
+  const canReview = staffCan(staffRoles, ['compliance', 'admin']);
   const list = useLoad(async () => {
     let q = supabase.from('c2b_beneficiaries').select('*, c2b_companies(legal_name, owner_id)').order('created_at', { ascending: true });
     if (status !== 'all') q = q.eq('status', status);
@@ -553,7 +570,8 @@ export function AdminBeneficiaries() {
               </div>
               {b.kind === 'wallet' ? <ScreeningPanel subjectType="beneficiary" subjectId={b.id} rows={b.screenings} onDone={list.reload} title="KYT address screening" /> : null}
               {b.status === 'pending' ? (
-                b.c2b_companies?.owner_id === auth.user.id || b.created_by === auth.user.id ? <Notice tone="amber">You added this yourself. Another admin has to review it.</Notice> : (
+                b.c2b_companies?.owner_id === auth.user.id || b.created_by === auth.user.id ? <Notice tone="amber">You added this yourself. Another admin has to review it.</Notice>
+                : !canReview ? <p className={`mt-3 ${ROLE_HINT}`}>Reviewing wallets and IBANs needs the compliance or admin role.</p> : (
                   <div className="mt-3 space-y-3">
                     <Field id={`br-${b.id}`} label="Reason if rejected (shown to the client)">
                       <TextInput id={`br-${b.id}`} value={reasons[b.id] || ''} onChange={(e) => setReasons((r) => ({ ...r, [b.id]: e.target.value }))} />
@@ -575,6 +593,8 @@ export function AdminBeneficiaries() {
 
 export function AdminFees() {
   const auth = useAppAuth();
+  const staffRoles = useStaffRoles();
+  const isAdminRole = staffCan(staffRoles, ['admin']);
   const admins = useAdmins();
   const d = useLoad(async () => ({
     settings: must(await supabase.from('c2b_fee_settings').select('*').single()),
@@ -623,7 +643,7 @@ export function AdminFees() {
           <p className="text-sm">Min {Number(pendingChange.min_fee_pct)}% · default {Number(pendingChange.default_fee_pct)}% · spread {Number(pendingChange.default_spread_pct)}% · valid {pendingChange.quote_validity_minutes} min</p>
           <p className="mt-1 text-xs text-muted-foreground">Proposed by {admins.data?.[pendingChange.proposed_by] ?? 'admin'} · {formatDate(pendingChange.proposed_at)} · “{pendingChange.reason}”</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {mine ? <Button variant="outline" onClick={() => decide(false)}>Withdraw</Button> : (
+            {!isAdminRole ? <p className={ROLE_HINT}>Fee changes are decided by admins.</p> : mine ? <Button variant="outline" onClick={() => decide(false)}>Withdraw</Button> : (
               <>
                 <Button onClick={() => decide(true)}>Approve and apply</Button>
                 <Button variant="outline" onClick={() => decide(false)}>Reject</Button>
@@ -641,7 +661,7 @@ export function AdminFees() {
             <Field id="f-valid" label="Quote valid, min"><TextInput id="f-valid" inputMode="numeric" value={f.valid} onChange={set('valid')} /></Field>
           </div>
           <div className="mt-3"><Field id="f-reason" label="Reason"><TextInput id="f-reason" value={f.reason} onChange={set('reason')} /></Field></div>
-          <Button className="mt-4" onClick={propose}>Send for approval</Button>
+          {isAdminRole ? <Button className="mt-4" onClick={propose}>Send for approval</Button> : <p className={`mt-4 ${ROLE_HINT}`}>Fee changes are proposed by admins.</p>}
         </Card>
       )}
       <Card title="History">

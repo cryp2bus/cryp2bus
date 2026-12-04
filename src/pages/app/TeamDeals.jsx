@@ -9,6 +9,7 @@ import {
   ADMIN_REQUEST_STATUS, ASSETS, DISPUTE_OUTCOME, DISPUTE_STATUS, FIAT, REQUEST_KINDS, REQUEST_STATUS, ROLES,
   canDo, crypto8, downloadJson, formatAmount, formatDate, money, pairLabel,
 } from '@/lib/c2b/config';
+import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
 import { ScreeningPanel } from '@/components/app/CompliancePanels';
@@ -390,6 +391,8 @@ function DisputeClient({ request, disputes, trade, onDone }) {
 }
 
 function DisputeAdmin({ disputes, me, own, admins, onDone }) {
+  const roles = useStaffRoles();
+  const canDecide = staffCan(roles, ['compliance', 'admin']);
   const [outcome, setOutcome] = useState('client_favour');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -433,7 +436,8 @@ function DisputeAdmin({ disputes, me, own, admins, onDone }) {
               <Field id={`note-${d.id}`} label="Decision for the client" hint="Shown to the client after a second admin approves. At least 10 characters.">
                 <TextArea id={`note-${d.id}`} className="min-h-20" maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <Button size="sm" disabled={pending || note.trim().length < 10} onClick={() => run('c2b_admin_propose_resolution', { p_dispute: d.id, p_outcome: outcome, p_note: note.trim() })}>Propose resolution</Button>
+              {canDecide ? <Button size="sm" disabled={pending || note.trim().length < 10} onClick={() => run('c2b_admin_propose_resolution', { p_dispute: d.id, p_outcome: outcome, p_note: note.trim() })}>Propose resolution</Button>
+                : <p className="text-xs text-muted-foreground">Dispute decisions need the compliance or admin role.</p>}
             </div>
           ) : null}
           {!own && d.status === 'resolution_proposed' ? (
@@ -446,7 +450,7 @@ function DisputeAdmin({ disputes, me, own, admins, onDone }) {
                   <Notice tone="muted">Waiting for a second admin to approve.</Notice>
                   <Button size="sm" variant="ghost" disabled={pending} onClick={() => run('c2b_admin_decide_resolution', { p_dispute: d.id, p_approve: false }, 'Withdraw your proposal?')}>Withdraw proposal</Button>
                 </div>
-              ) : (
+              ) : !canDecide ? <p className="text-xs text-muted-foreground">Dispute decisions need the compliance or admin role.</p> : (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" disabled={pending} onClick={() => run('c2b_admin_decide_resolution', { p_dispute: d.id, p_approve: true }, 'Approve this resolution? The client is notified.')}>Approve as second admin</Button>
                   <Button size="sm" variant="outline" disabled={pending} onClick={() => {

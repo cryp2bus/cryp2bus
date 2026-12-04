@@ -5,6 +5,7 @@ import { Field, SelectInput, TextArea } from '@/components/demo/Fields';
 import { Badge, Card, FormError, Notice } from '@/components/app/AppChrome';
 import { openSigned } from '@/pages/app/ClientPages';
 import { crypto8, formatDate, money } from '@/lib/c2b/config';
+import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { CASE_OUTCOMES, CASE_STATUS, MP_BUCKET, MP_MAX_FILE, MP_MIME, TRADE_STATUS, safeFileName } from '@/lib/c2b/marketplace';
 import { cn } from '@/lib/utils';
@@ -126,6 +127,8 @@ function EvidenceForm({ kase, onAdded }) {
 }
 
 function StaffDecision({ kase, me, onDone }) {
+  const roles = useStaffRoles();
+  const canDecide = staffCan(roles, ['compliance', 'admin']);
   const [outcome, setOutcome] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -152,7 +155,8 @@ function StaffDecision({ kase, me, onDone }) {
           </SelectInput>
         </Field>
         <Field id="case-note" label="Reasoning (shared with both parties)"><TextArea id="case-note" className="min-h-16" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        <Button size="sm" disabled={pending || !outcome} onClick={() => run('mp_admin_propose_case_resolution', { p_case: kase.id, p_outcome: outcome, p_note: note })}>Propose decision</Button>
+        {canDecide ? <Button size="sm" disabled={pending || !outcome} onClick={() => run('mp_admin_propose_case_resolution', { p_case: kase.id, p_outcome: outcome, p_note: note })}>Propose decision</Button>
+          : <p className="text-xs text-muted-foreground">Dispute decisions need the compliance or admin role.</p>}
       </div>
     );
   }
@@ -162,7 +166,8 @@ function StaffDecision({ kase, me, onDone }) {
       <div className="mt-4 space-y-3 rounded-xl border border-border p-3">
         <p className="text-sm">Proposed: <b>{CASE_OUTCOMES[kase.proposed_outcome]}</b> — {kase.proposed_note}</p>
         <FormError message={error} />
-        {mine ? <Notice tone="amber">You proposed this. Another compliance or admin person must decide.</Notice> : (
+        {mine ? <Notice tone="amber">You proposed this. Another compliance or admin person must decide.</Notice>
+          : !canDecide ? <p className="text-xs text-muted-foreground">Dispute decisions need the compliance or admin role.</p> : (
           <>
             <Field id="case-return" label="Reason if sending back"><TextArea id="case-return" className="min-h-16" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             <div className="flex flex-wrap gap-2">
