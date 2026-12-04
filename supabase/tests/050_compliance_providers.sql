@@ -122,3 +122,26 @@ do $$ begin
   if c2b_private.edge_rate_limit('t', 'ip1', 3, interval '10 minutes') then raise exception 'FAIL rl4 allowed'; end if;
   if not c2b_private.edge_rate_limit('t', 'ip2', 3, interval '10 minutes') then raise exception 'FAIL rl other subject'; end if;
 end $$;
+
+-- KYB sandbox simulator: staff RPC, refused unless the project marks itself as TEST in Vault ('c2b_environment' = 'test')
+do $$ begin
+  if has_function_privilege('anon', 'public.c2b_admin_kyb_simulate(uuid, text)', 'execute') then
+    raise exception 'FAIL: anon can execute the KYB simulator';
+  end if;
+end $$;
+select pg_temp.as_user('d1000000-0000-0000-0000-00000000000a');
+select pg_temp.expect_error($q$select public.c2b_admin_kyb_simulate('d4120000-0000-0000-0000-000000000001', 'green')$q$, '42501');
+reset role;
+-- without the TEST marker (PROD situation) even compliance is refused
+delete from vault.secrets where name = 'c2b_environment';
+select pg_temp.as_user('d2000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($q$select public.c2b_admin_kyb_simulate('d4120000-0000-0000-0000-000000000001', 'green')$q$, '42501');
+reset role;
+select vault.create_secret('test', 'c2b_environment');
+select pg_temp.as_user('d2000000-0000-0000-0000-00000000000b');
+do $$ begin perform public.c2b_admin_kyb_simulate('d4120000-0000-0000-0000-000000000001', 'red'); end $$;
+do $$ begin
+  if (select provider_verdict from public.c2b_kyb_cases where company_id = 'd4120000-0000-0000-0000-000000000001' order by created_at desc limit 1) <> 'red' then
+    raise exception 'FAIL: simulator did not record RED verdict';
+  end if;
+end $$;

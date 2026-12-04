@@ -26,18 +26,6 @@ export const SCREENING_RESULT = {
   blocked: { label: 'Blocked', tone: 'red' },
 };
 
-async function invokeCompliance(body) {
-  const { data, error } = await supabase.functions.invoke('c2b-compliance', { body });
-  if (error) {
-    let msg = error.message;
-    try { const ctx = await error.context?.json?.(); if (ctx?.error) msg = ctx.error; } catch { /* keep message */ }
-    throw new Error(msg);
-  }
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
-
-
 export function KybProviderCard({ company, cases, onDone }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState('');
@@ -47,7 +35,13 @@ export function KybProviderCard({ company, cases, onDone }) {
     setError('');
     setPending(label);
     try {
-      await invokeCompliance(body);
+      if (body.action === 'kyb_simulate') {
+        const { error: err } = await supabase.rpc('c2b_admin_kyb_simulate', { p_company: body.company_id, p_outcome: body.outcome });
+        if (err) throw err;
+      } else {
+        const { error: err } = await supabase.rpc('c2b_admin_kyb_open_case', { p_company: body.company_id });
+        if (err) throw err;
+      }
       onDone?.();
     } catch (e) {
       setError(errorText(e));
@@ -86,7 +80,7 @@ export function KybProviderCard({ company, cases, onDone }) {
           {kase.provider_verdict === 'red' ? <Notice tone="red">The provider returned RED. Review the documents before approving.</Notice> : null}
           {kase.provider === 'mock' && kase.status !== 'decided' ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-3">
-              <span className="text-xs text-muted-foreground">Sandbox simulator (mock provider): send a signed provider webhook</span>
+              <span className="text-xs text-muted-foreground">Sandbox simulator (mock provider, TEST only): provider webhook result</span>
               {['green', 'retry', 'red'].map((o) => (
                 <Button key={o} size="sm" variant="outline" disabled={Boolean(pending)} data-testid={`kyb-sim-${o}`}
                   onClick={() => run(o, { action: 'kyb_simulate', company_id: company.id, outcome: o })}>
@@ -126,7 +120,8 @@ export function ScreeningPanel({ subjectType, subjectId, rows, onDone, title = '
     setError('');
     setPending(true);
     try {
-      await invokeCompliance({ action: 'kyt_screen', subject_type: subjectType, subject_id: subjectId });
+      const { error: err } = await supabase.rpc('c2b_admin_rescreen', { p_subject_type: subjectType, p_subject_id: subjectId });
+      if (err) throw err;
       onDone?.();
     } catch (e) {
       setError(errorText(e));
