@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loadState, login, waitCaptcha } from '../lib.js';
+import { api, apiStaffSession, env, loadState, login, rpcAs, waitCaptcha } from '../lib.js';
 
 // One serial story on the TEST site: sign-up/login, desk request lifecycle, marketplace trade lifecycle, dispute.
 test.describe.configure({ mode: 'serial' });
@@ -178,9 +178,14 @@ test('marketplace dispute: evidence, two-person decision', async ({ browser }) =
 
   const ops = await as(browser, 'ops');
   await ops.goto(`app/admin/market/trades/${tradeId}`);
-  await ops.selectOption('#case-outcome', 'cancel_unfunded');
-  await ops.fill('#case-note', 'Ops should not be able to decide');
-  await ops.getByRole('button', { name: 'Propose decision' }).click();
+  // Role-based UI (#29): ops does not get the dispute decision form; the server refuses ops as well.
+  await expect(ops.getByText('Dispute decisions need the compliance or admin role.').first()).toBeVisible();
+  await expect(ops.getByRole('button', { name: 'Propose decision' })).toHaveCount(0);
+  const { service: serviceKey } = env();
+  const cases = await api('GET', `${env().url}/rest/v1/mp_cases?trade_id=eq.${tradeId}&select=id`, serviceKey, undefined, serviceKey);
+  const opsToken = await apiStaffSession(state.users.ops);
+  const opsTry = await rpcAs(opsToken, 'mp_admin_propose_case_resolution', { p_case: cases[0].id, p_outcome: 'cancel_unfunded', p_note: 'Ops should not be able to decide' });
+  expect(opsTry.status).toBeGreaterThanOrEqual(400);
   await expect(ops.getByText(/needs the compliance or admin role|compliance/i).first()).toBeVisible();
 
   const comp1 = await as(browser, 'comp1');
