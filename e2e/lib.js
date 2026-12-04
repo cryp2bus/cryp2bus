@@ -85,12 +85,19 @@ export async function waitCaptcha(page) {
   const widget = page.getByTestId('turnstile');
   if ((await widget.count()) === 0) return;
   // Real managed widget: it shows a checkbox that a person (or a headed browser) clicks.
-  await page.waitForTimeout(2500);
-  await clickTurnstile(page);
-  await page.waitForFunction(() => {
-    const el = document.querySelector('input[name="cf-turnstile-response"]');
-    return el && el.value && el.value.length > 0;
-  }, null, { timeout: 30_000 });
+  // Managed mode often passes without a click; otherwise click the checkbox, retrying a few times.
+  const hasToken = () => page.evaluate(() => Boolean(document.querySelector('input[name="cf-turnstile-response"]')?.value));
+  const deadline = Date.now() + 45_000;
+  let clicks = 0;
+  while (Date.now() < deadline) {
+    if (await hasToken()) return;
+    if (clicks < 4) {
+      await clickTurnstile(page);
+      clicks++;
+    }
+    await page.waitForTimeout(3000);
+  }
+  throw new Error('Turnstile did not produce a token (needs a human click on the checkbox?)');
 }
 
 /** Password sign-in plus TOTP step-up, so the API token is aal2 (staff functions require aal2). TEST only. */
