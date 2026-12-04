@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { STATE_FILE, api, env, totp } from './lib.js';
+import { STATE_FILE, api, apiSessionViaAdminLink, env, totp } from './lib.js';
 
 // Creates fresh per-run users and fixtures on the TEST project with the service key.
 // Staff get TOTP enrolled; clients get approved companies with approved accounts.
@@ -20,7 +20,7 @@ export default async function setup() {
     const u = users[who];
     await api('POST', `${url}/rest/v1/c2b_admins`, service, { user_id: u.id, email: u.email });
     await api('DELETE', `${url}/rest/v1/c2b_staff_roles?user_id=eq.${u.id}&role=neq.${role}`, service);
-    const session = await api('POST', `${url}/auth/v1/token?grant_type=password`, anon, { email: u.email, password: u.password, gotrue_meta_security: { captcha_token: 'XXXX.DUMMY.TOKEN.XXXX' } });
+    const session = { access_token: await apiSessionViaAdminLink(u.email) };
     const factor = await api('POST', `${url}/auth/v1/factors`, anon, { factor_type: 'totp', friendly_name: 'e2e' }, session.access_token);
     const challenge = await api('POST', `${url}/auth/v1/factors/${factor.id}/challenge`, anon, {}, session.access_token);
     await api('POST', `${url}/auth/v1/factors/${factor.id}/verify`, anon, { challenge_id: challenge.id, code: totp(factor.totp.secret) }, session.access_token);
