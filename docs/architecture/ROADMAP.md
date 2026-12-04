@@ -88,3 +88,18 @@ gantt
 
 ## Already done on PROD (not repeated)
 Auth + MFA, KYB form with private documents, desk requests with maker-checker, wallets/IBAN review, quotes and fees, invoices, history CSV, notifications (Resend live since 2 Dec 2026), team roles, disputes with two-staff resolution, reference rates, GDPR retention/export, lead intake with e-mail to the client and a daily CSV routine.
+
+## Status on 4 Dec 2026 (ahead of the calendar plan)
+The owner approved the architecture brief on 4 Dec 2026. Development continues on TEST only; PROD is untouched.
+
+| Phase | Status | Where |
+| --- | --- | --- |
+| 0 Decisions | architecture brief approved by the client; counsel questions still open | DECISIONS.md |
+| 1 TEST foundation | done (PRs #11, #17) | TEST_ENVIRONMENT.md |
+| 2 Fees, config, roles | done (PR #12) | develop |
+| 3 Marketplace core | done (PR #14) | develop, flag on TEST only |
+| 4 Settlement and arbitration | done (PRs #15, #16, #17) | develop |
+| 5 Compliance providers | **mock/sandbox done** (PR #18): provider-agnostic KYB/KYT adapters, signed KYB webhook, KYT gates on checker, Compliance checks page. Real Sumsub / Chainalysis / Elliptic need accounts and keys. Invoice OCR adapter not started | COMPLIANCE_PROVIDERS.md |
+| 6 Back office | marketplace queue, disputes, compliance checks done; leads section "Заявки" and analytics open | — |
+| 7 Hardening | CSP meta, Turnstile captcha, lead rate limit, RLS review of new tables done (PR #18); audit hash chain, restore drill, monitoring open | SECURITY.md |
+| 8 UAT and PROD | acceptance e2e 12/12 on TEST (PRs #18, #19); client UAT and PROD release not started; checklist prepared, not opened | RELEASE_CHECKLIST_PROD.md |
