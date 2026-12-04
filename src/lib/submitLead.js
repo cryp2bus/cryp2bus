@@ -5,9 +5,12 @@ import { normalizePhone } from '@/lib/formValidation';
 const DEFAULT_WEBHOOK =
   'https://kcctcxoqtairukyjxblm.supabase.co/functions/v1/cryp2bus-lead';
 
+export class LeadRejected extends Error {}
+
 export async function submitLead({
   name,
   email,
+  captchaToken = '',
   phone,
   company = '',
   message = '',
@@ -50,39 +53,35 @@ export async function submitLead({
     ...(message?.trim() ? { message: message.trim() } : {}),
     ...extra,
     ...(hasUtms(utms) ? utms : {}),
+    ...(captchaToken ? { captcha_token: captchaToken } : {}),
   };
 
-  // Apps Script web apps often respond with an opaque/redirect response.
-  // Prefer a readable JSON confirmation; fall back to no-cors POST (same pattern as other landings).
+  // Readable POST. Server rejections (captcha, rate limit, validation) are reported to the visitor;
+  // only network failures fall back to the opaque no-cors POST kept for compatibility.
+  let response = null;
   try {
-    const response = await fetch(webhookUrl, {
+    response = await fetch(webhookUrl, {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
     });
-
-    const text = await response.text();
-    if (response.ok) {
-      try {
-        const data = JSON.parse(text);
-        if (data.result && data.result !== 'ok') {
-          throw new Error(data.error || 'Webhook rejected the lead');
-        }
-      } catch (err) {
-        if (err instanceof SyntaxError) {
-          if (text && !text.toLowerCase().includes('ok') && text.trim().startsWith('<')) {
-            // HTML error page after redirect — treat as soft success if status was ok, else no-cors fallback
-            throw err;
-          }
-        } else {
-          throw err;
-        }
-      }
-      return true;
-    }
   } catch {
-    // fall through to no-cors
+    response = null;
+  }
+  if (response) {
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    if (response.ok && (!data || !data.result || data.result === 'ok')) return true;
+    if (data && data.result === 'error') {
+      const messages = {
+        captcha: 'Please complete the anti-bot check and try again.',
+        rate_limited: 'Too many applications from this connection. Please try again later.',
+      };
+      throw new LeadRejected(messages[data.error] || 'We could not send your application.');
+    }
+    if ([400, 403, 413, 429].includes(response.status)) throw new LeadRejected('We could not send your application.');
   }
 
   await fetch(webhookUrl, {

@@ -8,6 +8,7 @@ import { CasePanel, TradeChat, TradeSummary, TradeTimeline, loadTradeRoom } from
 import { crypto8, formatDate, money } from '@/lib/c2b/config';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { MOVEMENT_PURPOSE, MOVEMENT_STATUS, TRADE_STATUS } from '@/lib/c2b/marketplace';
+import { ScreeningPanel } from '@/components/app/CompliancePanels';
 
 const TRADE_SELECT = '*, seller:c2b_companies!mp_trades_seller_company_id_fkey(legal_name), buyer:c2b_companies!mp_trades_buyer_company_id_fkey(legal_name)';
 
@@ -37,6 +38,7 @@ function useRpc(onDone) {
 function MovementRow({ m, me, onDone }) {
   const [reason, setReason] = useState('');
   const { error, pending, run } = useRpc(onDone);
+  const scr = useLoad(async () => must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'movement').eq('subject_id', m.id).order('created_at', { ascending: false })), [m.id, m.kyt_status]);
   return (
     <li className="rounded-xl border border-border p-3 text-sm" data-testid="movement">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -44,6 +46,7 @@ function MovementRow({ m, me, onDone }) {
         <Badge meta={MOVEMENT_STATUS[m.status]} />
       </div>
       <p className="mt-1 break-all text-xs text-muted-foreground">Address {m.address} · recorded {formatDate(m.prepared_at)}{m.void_reason ? ` · voided: ${m.void_reason}` : ''}</p>
+      <ScreeningPanel subjectType="movement" subjectId={m.id} rows={scr.data ?? []} onDone={() => { scr.reload(); onDone?.(); }} title="KYT screening (address + transaction)" />
       {m.status === 'prepared' ? (
         <div className="mt-2 space-y-2">
           <FormError message={error} />

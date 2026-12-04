@@ -13,6 +13,7 @@ import {
 } from '@/lib/c2b/config';
 import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { HistoryTable, useHistoryFilter } from '@/pages/app/ClientMoney';
+import { KybProviderCard, ScreeningPanel } from '@/components/app/CompliancePanels';
 import { Download } from 'lucide-react';
 
 function useAdmins() {
@@ -121,13 +122,14 @@ export function AdminCompany() {
     company: must(await supabase.from('c2b_companies').select('*').eq('id', id).single()),
     documents: must(await supabase.from('c2b_documents').select('*').eq('company_id', id).order('created_at')),
     requests: must(await supabase.from('c2b_requests').select('id,ref,kind,status,amount,amount_unit,asset,fiat,created_at').eq('company_id', id).order('created_at', { ascending: false }).limit(20)),
+    kybCases: must(await supabase.from('c2b_kyb_cases').select('*').eq('company_id', id).order('created_at', { ascending: false })),
   }), [id]);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <FormError message={errorText(d.error)} />;
-  const { company, documents, requests } = d.data;
+  const { company, documents, requests, kybCases } = d.data;
   const own = company.owner_id === auth.user.id;
 
   const decide = async (decision) => {
@@ -182,6 +184,7 @@ export function AdminCompany() {
           })}
         </ul>
       </Card>
+      <KybProviderCard company={company} cases={kybCases} onDone={d.reload} />
       {company.status === 'submitted' ? (
         <Card title="Decision">
           <FormError message={error} />
@@ -506,7 +509,10 @@ export function AdminBeneficiaries() {
   const list = useLoad(async () => {
     let q = supabase.from('c2b_beneficiaries').select('*, c2b_companies(legal_name, owner_id)').order('created_at', { ascending: true });
     if (status !== 'all') q = q.eq('status', status);
-    return must(await q.limit(300));
+    const rows = must(await q.limit(300));
+    const ids = rows.filter((b) => b.kind === 'wallet').map((b) => b.id);
+    const scr = ids.length ? must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'beneficiary').in('subject_id', ids).order('created_at', { ascending: false })) : [];
+    return rows.map((b) => ({ ...b, screenings: scr.filter((x) => x.subject_id === b.id) }));
   }, [status]);
   const decide = async (b, decision) => {
     setError('');
@@ -545,6 +551,7 @@ export function AdminBeneficiaries() {
                 <p className="text-muted-foreground">Holder: <span className="text-foreground">{b.holder_name}</span>{b.bank_name ? ` · ${b.bank_name}` : ''}{b.bic ? ` · ${b.bic}` : ''}{b.network ? ` · ${b.network}` : ''}</p>
                 <p className="mt-0.5 break-all font-mono text-sm">{b.kind === 'iban' ? b.iban : b.address}</p>
               </div>
+              {b.kind === 'wallet' ? <ScreeningPanel subjectType="beneficiary" subjectId={b.id} rows={b.screenings} onDone={list.reload} title="KYT address screening" /> : null}
               {b.status === 'pending' ? (
                 b.c2b_companies?.owner_id === auth.user.id || b.created_by === auth.user.id ? <Notice tone="amber">You added this yourself. Another admin has to review it.</Notice> : (
                   <div className="mt-3 space-y-3">
