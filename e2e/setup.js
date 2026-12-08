@@ -8,6 +8,15 @@ export default async function setup() {
   const run = Date.now().toString(36);
   const password = `E2e-${run}-Pass9x`;
   const mk = (who) => ({ email: `e2e-${run}-${who}@example.test`, password });
+  // TEST hygiene: staff accounts from earlier runs stay in c2b_admins and every staff e-mail fans out to all of
+  // them (log-only on TEST, but it floods the outbox). Remove e2e staff older than 6 hours (synthetic accounts only).
+  const cutoff = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+  const old = await api('GET', `${url}/rest/v1/c2b_admins?select=user_id&email=like.e2e-*@example.test&created_at=lt.${cutoff}`, service);
+  for (let i = 0; i < old.length; i += 50) {
+    const ids = old.slice(i, i + 50).map((a) => a.user_id).join(',');
+    await api('DELETE', `${url}/rest/v1/c2b_staff_roles?user_id=in.(${ids})`, service);
+    await api('DELETE', `${url}/rest/v1/c2b_admins?user_id=in.(${ids})`, service);
+  }
   const users = { seller: mk('seller'), buyer: mk('buyer'), ops: mk('ops'), comp1: mk('comp1'), comp2: mk('comp2'), admin: mk('admin'), signup: mk('signup') };
   for (const [who, u] of Object.entries(users)) {
     if (who === 'signup') continue;
