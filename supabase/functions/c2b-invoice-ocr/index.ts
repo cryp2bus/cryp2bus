@@ -57,7 +57,10 @@ Deno.serve(async (req) => {
     await db.rpc("c2b_invoice_ocr_finish", { p_id: extractionId, p_status: "failed", p_result: { error: "file not readable" } });
     return reply({ error: "Invoice file not found" }, 404);
   }
-  if (blob.size > MAX_BYTES) return reply({ error: "The file is larger than 10 MB." }, 413);
+  if (blob.size > MAX_BYTES) {
+    await db.rpc("c2b_invoice_ocr_finish", { p_id: extractionId, p_status: "failed", p_result: { error: "file too large" } });
+    return reply({ error: "The file is larger than 10 MB." }, 413);
+  }
   const mime = blob.type || (path.endsWith(".pdf") ? "application/pdf" : path.endsWith(".png") ? "image/png" : "image/jpeg");
 
   try {

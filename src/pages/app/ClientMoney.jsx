@@ -140,7 +140,7 @@ export function ClientBeneficiaries() {
 
 const EMPTY_REQUEST = { kind: 'buy', asset: 'USDT', fiat: 'EUR', amount: '', amount_unit: 'fiat', beneficiary: '', note: '', invoice_number: '', invoice_date: '' };
 
-function InvoicePicker({ company, value, onChange }) {
+function InvoicePicker({ company, value, onChange, ocrOn = false }) {
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -171,7 +171,9 @@ function InvoicePicker({ company, value, onChange }) {
         </Button>
         {value ? <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><FileText className="h-3.5 w-3.5" /><span className="truncate">{value.name}</span></span> : null}
       </div>
-      <p className="text-xs text-muted-foreground">Stored privately in the EU. Fill in the invoice number and date yourself; nothing is read from the file automatically.</p>
+      <p className="text-xs text-muted-foreground" data-testid="invoice-hint">{ocrOn
+        ? 'Stored privately in the EU. After upload you can let us read the invoice and suggest the values; you confirm them before sending.'
+        : 'Stored privately in the EU. Fill in the invoice number and date yourself; nothing is read from the file automatically.'}</p>
       {error ? <p className="text-xs text-destructive" role="alert">{error}</p> : null}
     </div>
   );
@@ -317,7 +319,7 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           {form.kind === 'payment' ? (
             <>
               <div className="sm:col-span-2">
-                <InvoicePicker company={company} value={invoice} onChange={setInvoice} />
+                <InvoicePicker company={company} value={invoice} onChange={setInvoice} ocrOn={ocrOn} />
                 {ocrOn && invoice ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyOcr} /> : null}
               </div>
               <Field id="invoice_number" label="Invoice number"><TextInput id="invoice_number" value={form.invoice_number} onChange={set('invoice_number')} /></Field>
