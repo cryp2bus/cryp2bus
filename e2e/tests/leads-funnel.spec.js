@@ -32,6 +32,9 @@ test('funnel shows stage counts and follows the pipeline', async ({ browser }) =
 
   await ops.selectOption('#funnel-days', '7');
   await expect(ops.getByTestId('funnel-new')).toContainText('in 7 days');
+  // the lead detail scrolls the page; scroll back to the top (the funnel sits above the list) before the screenshot
+  await ops.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+  await ops.waitForTimeout(400);
   await ops.screenshot({ path: `${SHOTS}/test-v5-leads-funnel.png`, fullPage: false });
   await ctx.close();
 });
