@@ -237,6 +237,49 @@ function AddLead({ onCreated, onClose }) {
   );
 }
 
+
+const FUNNEL_STAGES = [['new', 'Received'], ['contacted', 'Contacted'], ['invited', 'Invited'], ['kyb', 'Started KYB'], ['active', 'Active client']];
+const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+
+/** Funnel for leads received in the period: how many reached each stage (now or earlier) and conversion. */
+function LeadsFunnel({ refreshKey }) {
+  const [days, setDays] = useState(30);
+  const f = useLoad(async () => must(await supabase.rpc('c2b_admin_leads_funnel', { p_days: days })), [days, refreshKey]);
+  const v = f.data;
+  return (
+    <Card title="Funnel" action={(
+      <SelectInput id="funnel-days" aria-label="Funnel period" className="w-36" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+        <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last 12 months</option>
+      </SelectInput>
+    )}>
+      {f.error ? <FormError message={errorText(f.error)} /> : !v ? <Loading /> : (
+        <div data-testid="leads-funnel">
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {FUNNEL_STAGES.map(([k, label], i) => {
+              const n = v.reached?.[k] ?? 0;
+              const prev = i ? (v.reached?.[FUNNEL_STAGES[i - 1][0]] ?? 0) : null;
+              return (
+                <li key={k} className="rounded-xl border border-border px-3 py-2" data-testid={`funnel-${k}`}>
+                  <p className="text-xs text-muted-foreground">{label}</p>
+                  <p className="text-xl font-semibold">{n}</p>
+                  <p className="text-xs text-muted-foreground">{i ? `${pct(n, prev)} of previous · ${pct(n, v.total)} of all` : `in ${v.days} days`}</p>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Rejected: {v.current?.rejected ?? 0}
+            {' · '}Median time to first contact: {v.median_hours_to_contact == null ? '—' : `${v.median_hours_to_contact} h`}
+            {' · '}Open and unassigned: {v.unassigned_open}
+            {' · '}New for more than 2 days: <span className={v.stale_new ? 'text-amber-500' : ''}>{v.stale_new}</span>
+            {Object.keys(v.sources ?? {}).length ? ` · Sources: ${Object.entries(v.sources).map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminLeads() {
   const initial = new URLSearchParams(window.location.search);
   const [status, setStatus] = useState(initial.get('status') || 'all');
@@ -268,6 +311,7 @@ export default function AdminLeads() {
             <Button variant="outline" disabled={!rows.length} onClick={exportCsv} data-testid="leads-export"><Download className="h-4 w-4" />Export CSV</Button>
           </div>
         )} />
+      <LeadsFunnel refreshKey={list.data} />
       {adding ? <AddLead onClose={() => setAdding(false)} onCreated={(id) => { setAdding(false); list.reload(); select(id); }} /> : null}
       <div className="flex flex-wrap items-end gap-3">
         <StatusTabs value={status} counts={list.data?.counts} onChange={setStatus} />
