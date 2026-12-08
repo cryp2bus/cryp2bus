@@ -38,26 +38,58 @@ export function useRequests(limit) {
   });
 }
 
-function Steps({ company, documents }) {
+/** Onboarding progress for the client: what is done and what is left before the first request. */
+function OnboardingProgress({ company, documents }) {
+  const auth = useAppAuth();
+  const extra = useLoad(async () => {
+    if (!company) return { beneficiaries: [], requests: 0 };
+    const beneficiaries = must(await supabase.from('c2b_beneficiaries').select('id,status').eq('company_id', company.id));
+    const { count } = await supabase.from('c2b_requests').select('id', { count: 'exact', head: true }).eq('company_id', company.id);
+    return { beneficiaries, requests: count ?? 0 };
+  }, [company?.id]);
   const status = company?.status ?? 'none';
   const docsDone = REQUIRED_DOC_IDS.every((id) => documents.some((d) => d.doc_type === id));
+  const bens = extra.data?.beneficiaries ?? [];
+  const benApproved = bens.some((b) => b.status === 'approved');
+  const benPending = bens.some((b) => b.status === 'pending');
   const steps = [
-    { label: 'Company profile', done: Boolean(company?.registration_number && company?.registered_address) },
-    { label: 'KYB documents', done: docsDone },
-    { label: 'Compliance review', done: status === 'approved' },
-    { label: 'Deals and payments', done: status === 'approved' },
+    { id: 'account', label: 'Account and second factor', done: (auth.factors?.length ?? 0) > 0,
+      hint: 'Turn on an authenticator app for sign-in.', to: '/app/security' },
+    { id: 'profile', label: 'Company profile', done: status === 'approved' || Boolean(company?.registration_number && company?.registered_address),
+      hint: 'Legal name, registration number and address.', to: '/app/company' },
+    { id: 'documents', label: 'KYB documents', done: status === 'approved' || docsDone, hint: 'Upload the required company documents.', to: '/app/company' },
+    { id: 'review', label: 'Compliance review', done: status === 'approved',
+      hint: status === 'submitted' ? 'In review by our compliance team.' : status === 'rejected' ? 'Changes requested: see the reviewer comment.' : 'Send the profile for review when it is complete.',
+      to: '/app/company' },
+    { id: 'beneficiary', label: 'Wallet or bank account', done: benApproved,
+      hint: benPending ? 'Waiting for our review.' : 'Add the wallet or IBAN you will use.', to: '/app/beneficiaries' },
+    { id: 'request', label: 'First request', done: (extra.data?.requests ?? 0) > 0,
+      hint: status === 'approved' ? 'Ask for a quote.' : 'Available after approval.', to: status === 'approved' ? '/app/requests?new=1' : null },
   ];
+  const done = steps.filter((x) => x.done).length;
+  const next = steps.find((x) => !x.done);
   return (
-    <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {steps.map((s) => (
-        <li key={s.label} className={cn('rounded-xl border px-3 py-3 text-sm', s.done ? 'border-success/40 bg-success/5' : 'border-border')}>
-          <span className={cn('mb-2 flex h-6 w-6 items-center justify-center rounded-full border', s.done ? 'border-success bg-success text-graphite' : 'border-border')}>
-            {s.done ? <Check className="h-3.5 w-3.5" /> : null}
-          </span>
-          {s.label}
-        </li>
-      ))}
-    </ol>
+    <Card title={`Onboarding progress · ${done} of ${steps.length} done`} action={next?.to ? <Button asChild size="sm"><Link to={next.to}>Next: {next.label}</Link></Button> : null}>
+      <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+        <div className="h-full rounded-full bg-success" style={{ width: `${Math.round((done / steps.length) * 100)}%` }} />
+      </div>
+      <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-testid="onboarding-progress">
+        {steps.map((x) => (
+          <li key={x.id} data-testid={`onboarding-${x.id}`} data-done={x.done ? 'yes' : 'no'}
+            className={cn('flex gap-3 rounded-xl border px-3 py-3 text-sm', x.done ? 'border-success/40 bg-success/5' : 'border-border')}>
+            <span className={cn('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border', x.done ? 'border-success bg-success text-graphite' : 'border-border')}>
+              {x.done ? <Check className="h-3.5 w-3.5" /> : null}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-medium">{x.label}</span>
+              <span className="block text-xs text-muted-foreground">
+                {x.done ? 'Done' : x.to ? <Link className="hover:text-electric" to={x.to}>{x.hint}</Link> : x.hint}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
 
@@ -76,7 +108,7 @@ export function ClientOverview() {
         action={<Badge meta={COMPANY_STATUS[status]} className="self-start sm:self-auto" />}
       />
       {!company && c.data.invites.length ? <InvitesCard invites={c.data.invites} onDone={c.reload} /> : null}
-      <Steps company={company} documents={documents} />
+      <OnboardingProgress company={company} documents={documents} />
       {status === 'rejected' && company.review_reason ? (
         <Notice tone="red"><span className="font-semibold">Reviewer comment:</span> {company.review_reason}</Notice>
       ) : null}
