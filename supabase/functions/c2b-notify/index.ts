@@ -53,7 +53,14 @@ Deno.serve(async (req) => {
   }
   const live = Deno.env.get("C2B_EMAIL_MODE") === "live" && !!Deno.env.get("RESEND_API_KEY") && !!Deno.env.get("C2B_EMAIL_FROM");
 
-  const { data: queued, error } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null).order("id").limit(50);
+  // Batch size: C2B_NOTIFY_BATCH (default 50, max 500). Cabinet invitations go first so a backlog of status
+  // e-mails never delays an invite.
+  const batch = Math.min(500, Math.max(1, Number(Deno.env.get("C2B_NOTIFY_BATCH") ?? "50") || 50));
+  const { data: invites } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null)
+    .eq("audience", "invite").order("id").limit(batch);
+  const { data: rest, error } = await db.from("c2b_notifications").select("id").eq("status", "queued").is("processed_at", null)
+    .neq("audience", "invite").order("id").limit(batch);
+  const queued = [...(invites ?? []), ...(rest ?? [])].slice(0, batch);
   if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: cors });
 
   let sent = 0, logged = 0, failed = 0;
