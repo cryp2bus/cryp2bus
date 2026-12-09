@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { waitCaptcha } from '../lib.js';
+import { apiStaffSession, loadState, rpcAs, waitCaptcha } from '../lib.js';
 
 // Campaign UTM parameters survive a cookie rejection, a reload and SPA navigation to /apply, and reach the
 // TEST lead row. fbclid/gclid stay consent-gated. The referring site host is stored in raw.referrer_host.
@@ -8,10 +8,23 @@ const SHOTS = process.env.C2B_E2E_SHOTS || '/workspace/c2b-arch/shots';
 const TEST_REF = 'qxymtmbdtlsuiuknpizl';
 const run = Date.now().toString(36);
 
-async function sql(query) {
+// Lead rows are read through the staff back-office RPCs (ops, aal2), which the GitHub e2e job can call with the
+// TEST service key. raw.referrer_host is not exposed there, so it is checked with read-only SQL when the
+// Management API token is available (local runs) and skipped in GitHub.
+let opsToken = null;
+async function opsRpc(fn, args) {
+  if (!opsToken) opsToken = await apiStaffSession(loadState().users.ops);
+  const r = await rpcAs(opsToken, fn, args);
+  if (r.status !== 200) throw new Error(`${fn} HTTP ${r.status}`);
+  return JSON.parse(r.body);
+}
+
+async function sqlReadOnly(query) {
+  const token = process.env.C2B_SUPABASE_ACCESS_TOKEN;
+  if (!token) return null;
   const res = await fetch(`https://api.supabase.com/v1/projects/${TEST_REF}/database/query`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.C2B_SUPABASE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query }),
   });
   if (!res.ok) throw new Error(`SQL HTTP ${res.status}`);
@@ -20,10 +33,16 @@ async function sql(query) {
 const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 async function leadRow(company) {
-  const rows = await sql(`select company, utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, gclid,
-    raw->>'referrer_host' as referrer_host, status from cryp2bus.leads where company = ${lit(company)} order by created_at desc limit 1`);
-  return rows[0];
+  const list = await opsRpc('c2b_admin_leads_list', { p_search: company, p_limit: 5 });
+  const hit = (list.rows || []).find((r) => r.company === company);
+  if (!hit) return undefined;
+  const detail = await opsRpc('c2b_admin_lead_detail', { p_lead: hit.id });
+  const lead = detail.lead || detail;
+  const raw = await sqlReadOnly(`select raw->>'referrer_host' as referrer_host from cryp2bus.leads where id = ${lit(hit.id)}`);
+  return { ...lead, ...(raw ? { referrer_host: raw[0]?.referrer_host ?? null } : {}) };
 }
+
+const isQaLead = (r) => String(r.company).startsWith('QA UTM test') && String(r.email).endsWith('-utm@example.test');
 
 const stored = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('cryp2bus_utm') || '{}'));
 
@@ -50,7 +69,13 @@ async function fillAndSubmit(page, company) {
 }
 
 test.afterAll(async () => {
-  await sql(`update cryp2bus.leads set status = 'qa' where company like 'QA UTM test%' and email like 'e2e-%-utm@example.test'`);
+  // Mark the test leads rejected with a QA note (the status list has no 'qa'); nothing is deleted. TEST only.
+  const list = await opsRpc('c2b_admin_leads_list', { p_search: 'QA UTM test', p_limit: 100 });
+  for (const r of list.rows || []) {
+    if (isQaLead(r) && r.status !== 'rejected') {
+      await opsRpc('c2b_admin_lead_set_status', { p_lead: r.id, p_status: 'rejected', p_note: 'QA UTM test lead (automated)' });
+    }
+  }
 });
 
 test('reject cookies: UTMs survive reload and SPA navigation to /apply', async ({ browser }) => {
@@ -73,7 +98,8 @@ test('reject cookies: UTMs survive reload and SPA navigation to /apply', async (
   await page.screenshot({ path: `${SHOTS}/test-v6-utm-reject-submitted.png` });
   await expect.poll(async () => (await leadRow(company))?.utm_source, { timeout: 20_000 }).toBe('test_src');
   const row = await leadRow(company);
-  expect(row).toMatchObject({ utm_source: 'test_src', utm_medium: 'cpc', utm_campaign: 'test_camp', utm_content: 'qa_banner', fbclid: null, referrer_host: 'www.google.com' });
+  expect(row).toMatchObject({ utm_source: 'test_src', utm_medium: 'cpc', utm_campaign: 'test_camp', utm_content: 'qa_banner', fbclid: null });
+  if ('referrer_host' in row) expect(row.referrer_host).toBe('www.google.com');
   await ctx.close();
 });
 
@@ -103,7 +129,7 @@ test('no UTM: lead stored without campaign tags', async ({ browser }) => {
   await fillAndSubmit(page, company);
   await expect.poll(async () => Boolean(await leadRow(company)), { timeout: 20_000 }).toBe(true);
   const row = await leadRow(company);
-  expect(row).toMatchObject({ utm_source: null, utm_medium: null, utm_campaign: null, referrer_host: null });
+  expect(row).toMatchObject({ utm_source: null, utm_medium: null, utm_campaign: null });
   expect(await stored(page)).toEqual({});
   await ctx.close();
 });
