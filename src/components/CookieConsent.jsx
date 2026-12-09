@@ -8,7 +8,7 @@ import {
   storeCookieConsent,
 } from '@/lib/cookieConsent';
 import { trackMetaPageView } from '@/lib/metaPixel';
-import { persistUtmsAfterConsent } from '@/lib/utm';
+import { dropClickIdsAfterReject, persistUtmsAfterConsent } from '@/lib/utm';
 
 const buttonStyle = {
   flex: '1 1 140px',
@@ -46,8 +46,9 @@ export default function CookieConsent() {
     const hadConsent = hasAnalyticsConsent();
     storeCookieConsent('declined');
     setVisible(false);
+    // Campaign (UTM) parameters stay for this visit; only advertising click IDs are dropped.
+    dropClickIdsAfterReject();
     try {
-      sessionStorage.removeItem('cryp2bus_utm');
       localStorage.removeItem('cryptobus_utm');
     } catch {
       // ignore
@@ -97,7 +98,8 @@ export default function CookieConsent() {
       >
         <p style={{ flex: '1 1 320px', margin: 0, fontSize: '0.875rem', lineHeight: 1.5, color: '#cbd5e1' }}>
           We use only strictly necessary storage by default. With your consent we also load the Meta
-          Pixel to measure our advertising and keep campaign (UTM) data for this visit. You can change
+          Pixel to measure our advertising and keep advertising click identifiers. Campaign (UTM) parameters
+          of the link you followed are kept for this visit to see where an application came from. You can change
           your choice at any time via “Cookie settings” in the footer.{' '}
           <Link to="/legal/cookies" style={{ color: '#93c5fd' }}>
             Cookie Policy
