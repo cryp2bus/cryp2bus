@@ -125,7 +125,7 @@ export const LEGAL_DOCS = {
           'Application and contact forms: company name, country of registration, your name, work email, phone number (optional), the service you are interested in, expected monthly volume (optional), your message, your choice on product updates, the page you used, campaign parameters from the link you followed (utm_source, utm_medium, utm_campaign, utm_content, utm_term) and the time of submission. Advertising click identifiers (fbclid, gclid) are recorded only if you accepted cookies.',
           'Website visits: our hosting provider processes technical data such as IP address, browser, requested page and time to deliver the site and keep it secure.',
           'Market prices: to show public reference prices, your browser requests data from Binance and CoinGecko, which receive your IP address and browser information.',
-          'Cookies and similar technologies: your cookie choice, and, only with your consent, Meta Pixel data and campaign data for your visit. See the Cookie Policy.',
+          'Cookies and similar technologies: your cookie choice, the campaign parameters (UTM) of the link you followed and the referring site (host only) for the current visit, and, only with your consent, Meta Pixel data and advertising click identifiers. See the Cookie Policy.',
         ].join(P),
       },
       {
@@ -286,8 +286,8 @@ export const LEGAL_DOCS = {
         text: 'cryptobus_cookie_consent (localStorage): remembers whether you accepted or rejected cookies, so the banner is not shown on every page. Kept until you clear your browser data or change your choice.',
       },
       {
-        title: '3. Campaign data (only with consent)',
-        text: 'cryptobus_utm (sessionStorage): keeps the campaign parameters of the link you arrived from for the rest of your visit, so we can see which campaign an application came from. Deleted when you close the browser tab. Without consent, campaign parameters are held only in the page memory and are not stored on your device.',
+        title: '3. Campaign data (kept for the current visit)',
+        text: 'cryptobus_utm (sessionStorage): keeps the campaign parameters of the link you arrived from for the rest of your visit, so we can see which campaign an application came from. It also keeps the referring site (host only, if another website linked to us). Deleted when you close the browser tab. This does not depend on your cookie choice; advertising click identifiers (fbclid, gclid) are kept on your device only if you accepted cookies. No cookies are set for this and visits are not linked across tabs or sites.',
       },
       {
         title: '4. Advertising measurement (only with consent)',
