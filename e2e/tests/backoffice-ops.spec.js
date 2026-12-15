@@ -31,8 +31,11 @@ test('companies and audit log: search and pagination', async ({ browser }) => {
   const list = ops.getByTestId('companies-list');
   await expect(list).toContainText('E2E Seller ' + state.run);
   await expect(list).toContainText('E2E Buyer ' + state.run);
-  await expect(ops.getByTestId('pager')).toContainText('1–2 of 2');
+  await expect(ops.getByTestId('pager')).toContainText(/of \d+/);
   await expect(ops).toHaveURL(new RegExp('q=' + state.run));
+  await ops.fill('#company-search', 'E2E Seller ' + state.run);
+  await expect(ops.getByTestId('pager')).toContainText('1–1 of 1');
+  await expect(list).not.toContainText('E2E Buyer ' + state.run);
   await expect(ops.getByTestId('companies-export')).toBeEnabled();
   await ops.fill('#company-search', 'no-such-company-' + state.run);
   await expect(ops.getByText('No companies match the search.')).toBeVisible();
