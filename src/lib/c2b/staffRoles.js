@@ -36,4 +36,6 @@ export const STAFF_ACTION_ROLES = {
   mp_prepare_movement: ['ops', 'admin'],
   mp_confirm_movement: ['compliance', 'admin'],
   mp_void_movement: ['ops', 'compliance', 'admin'],
+  support: ['ops', 'compliance', 'admin'],
+  analytics: ['ops', 'compliance', 'admin'],
 };

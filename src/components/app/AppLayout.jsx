@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, Inbox, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Inbox, LifeBuoy, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppFooter, AppLogo, Loading } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
@@ -14,6 +14,7 @@ const CLIENT_NAV = [
   { to: '/app/requests', label: 'Requests', icon: ArrowLeftRight },
   { to: '/app/history', label: 'History', icon: Receipt },
   { to: '/app/team', label: 'Team', icon: Users },
+  { to: '/app/support', label: 'Support', icon: LifeBuoy },
   { to: '/app/security', label: 'Security', icon: ShieldCheck },
 ];
 
@@ -29,12 +30,14 @@ function withMarket(nav, item, on) {
 
 const ADMIN_NAV = [
   { to: '/app/admin', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/app/admin/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/app/admin/leads', label: 'Leads', icon: Inbox },
   { to: '/app/admin/companies', label: 'Companies / KYB', icon: ClipboardCheck },
   { to: '/app/admin/compliance', label: 'Compliance checks', icon: ShieldCheck },
   { to: '/app/admin/beneficiaries', label: 'Wallets & IBANs', icon: Wallet },
   { to: '/app/admin/requests', label: 'Requests', icon: ArrowLeftRight },
   { to: '/app/admin/disputes', label: 'Disputes', icon: MessageSquareWarning },
+  { to: '/app/admin/support', label: 'Support', icon: LifeBuoy },
   { to: '/app/admin/history', label: 'History & CSV', icon: Receipt },
   { to: '/app/admin/fees', label: 'Fees', icon: Percent },
   { to: '/app/admin/emails', label: 'Emails', icon: Mail },

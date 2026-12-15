@@ -13,6 +13,8 @@ import { ClientTrades, MarketBoard, MarketMine, TradeRoom } from '@/pages/app/Ma
 import { AdminMarket, AdminTrade } from '@/pages/app/AdminMarketplace';
 import AdminCompliance from '@/pages/app/AdminCompliance';
 import AdminLeads from '@/pages/app/AdminLeads';
+import AdminAnalytics from '@/pages/app/AdminAnalytics';
+import { AdminSupport, ClientSupport } from '@/pages/app/Support';
 
 function NotFound() {
   return (
@@ -43,6 +45,7 @@ export default function AppShell() {
           <Route path="requests" element={<ClientRequests />} />
           <Route path="requests/:id" element={<RequestDetail />} />
           <Route path="team" element={<ClientTeam />} />
+          <Route path="support" element={<ClientSupport />} />
           <Route path="history" element={<ClientHistory />} />
           <Route path="market" element={<MarketBoard />} />
           <Route path="market/mine" element={<MarketMine />} />
@@ -52,6 +55,7 @@ export default function AppShell() {
         </Route>
         <Route path="admin" element={<RequireArea area="admin" />}>
           <Route index element={<AdminOverview />} />
+          <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="leads" element={<AdminLeads />} />
           <Route path="companies" element={<AdminCompanies />} />
           <Route path="companies/:id" element={<AdminCompany />} />
@@ -60,6 +64,7 @@ export default function AppShell() {
           <Route path="requests" element={<AdminRequests />} />
           <Route path="requests/:id" element={<RequestDetail admin />} />
           <Route path="disputes" element={<AdminDisputes />} />
+          <Route path="support" element={<AdminSupport />} />
           <Route path="market" element={<AdminMarket />} />
           <Route path="market/trades/:id" element={<AdminTrade />} />
           <Route path="history" element={<AdminHistory />} />
