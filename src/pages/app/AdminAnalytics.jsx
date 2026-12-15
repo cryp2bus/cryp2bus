@@ -69,6 +69,50 @@ function DailyChart({ daily }) {
   );
 }
 
+const hrs = (h) => (h === null || h === undefined ? '—' : Number(h) < 48 ? nf.format(h) + ' h' : nf.format(Math.round((Number(h) / 24) * 10) / 10) + ' d');
+const dys = (d) => (d === null || d === undefined ? '—' : nf.format(d) + ' d');
+const share = (a, b) => (Number(b) ? Math.round((Number(a) / Number(b)) * 100) + '%' : '—');
+const sinceHours = (ts) => (ts ? (Date.now() - new Date(ts).getTime()) / 3600000 : null);
+
+/** Lead → signed up → KYB submitted → approved → first executed deal, plus onboarding and support response times. */
+function FunnelSla({ days, period }) {
+  const f = useLoad(async () => must(await supabase.rpc('c2b_admin_funnel_sla', { p_days: days })), [days]);
+  if (f.error) return <Card><FormError message={errorText(f.error)} /></Card>;
+  if (!f.data) return <Card><Loading /></Card>;
+  const fu = f.data.funnel;
+  const s = f.data.support;
+  const k = f.data.kyb_review;
+  const steps = [
+    { key: 'leads', label: 'Leads', n: Number(fu.leads) },
+    { key: 'signed_up', label: 'Signed up', n: Number(fu.signed_up) },
+    { key: 'kyb_submitted', label: 'KYB submitted', n: Number(fu.kyb_submitted) },
+    { key: 'kyb_approved', label: 'KYB approved', n: Number(fu.kyb_approved) },
+    { key: 'first_deal', label: 'First deal executed', n: Number(fu.first_deal) },
+  ];
+  return (
+    <div className="grid gap-4 lg:grid-cols-2" data-testid="analytics-funnel-sla">
+      <Card title={'Funnel: lead → first deal · ' + period}>
+        <Bars testId="analytics-funnel" items={steps.map((x, i) => ({ ...x, extra: i ? share(x.n, fu.leads) : '' }))} empty="No leads in the period." />
+        <p className="mt-3 text-xs text-muted-foreground">
+          Leads received in the period and how far each got (via the company linked to the lead). Lead → first deal: <b>{share(fu.first_deal, fu.leads)}</b>
+          {fu.rejected ? ' · ' + nf.format(fu.rejected) + ' rejected' : ''}.
+        </p>
+      </Card>
+      <Card title="Speed (SLA)">
+        <div className="grid grid-cols-2 gap-3">
+          <Kpi testId="sla-onboard" label="Lead → KYB approved" value={dys(fu.median_days_to_approved)} hint="median" />
+          <Kpi testId="sla-first-deal" label="Lead → first deal" value={dys(fu.median_days_to_first_deal)} hint="median" />
+          <Kpi testId="sla-kyb-review" label="KYB review" value={hrs(k.median_hours)} hint={'median, submit → decision · ' + nf.format(k.reviewed) + ' reviewed'} />
+          <Kpi testId="sla-support-first" label="Support first reply" value={hrs(s.median_first_reply_hours)}
+            hint={'median · ' + share(s.within_24h, s.created) + ' within 24 h · ' + nf.format(s.answered) + '/' + nf.format(s.created) + ' answered'} />
+          <Kpi testId="sla-support-open" label="Open support requests" value={nf.format(s.open)} hint={s.open ? 'median age ' + hrs(s.open_median_age_hours) + ' · oldest ' + hrs(Math.round(sinceHours(s.open_oldest))) : 'none open'} to="/app/admin/support" />
+          <Kpi testId="sla-support-waiting" label="Waiting for our reply" value={nf.format(s.waiting)} hint={s.waiting ? 'oldest ' + hrs(Math.round(sinceHours(s.waiting_oldest))) : 'nobody waiting'} to="/app/admin/support" />
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function AdminAnalytics() {
   const [days, setDays] = useState(30);
   const a = useLoad(async () => must(await supabase.rpc('c2b_admin_analytics', { p_days: days })), [days]);
@@ -92,6 +136,8 @@ export default function AdminAnalytics() {
           <Kpi testId="kpi-volume" label="Executed volume" value={executed.length ? executed.map(([cur, n]) => money(n, cur)).join(' · ') : money(0)} hint={nf.format(v.deals.total) + ' requests in ' + period} to="/app/admin/requests" />
           <Kpi testId="kpi-support" label="Support · open" value={nf.format((s.new ?? 0) + (s.in_progress ?? 0))} hint={nf.format(s.awaiting_reply) + ' waiting for our reply'} to="/app/admin/support" />
         </div>
+
+        <FunnelSla days={days} period={period} />
 
         <Card title={'Leads per day · ' + period}>
           <DailyChart daily={v.leads.daily ?? []} />

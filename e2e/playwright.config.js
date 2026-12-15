@@ -11,6 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   globalSetup: './setup.js',
+  globalTeardown: './teardown.js',
   use: {
     baseURL: `${base}/`,
     trace: 'retain-on-failure',

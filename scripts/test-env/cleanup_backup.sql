@@ -1,0 +1,32 @@
+-- Backup of the rows c2b_test_cleanup(0) would remove (used by cleanup-e2e.sh). Read-only.
+with ju as (select id from auth.users where email like 'e2e-%@example.test' or email like '%@example.invalid'),
+jc as (select id from public.c2b_companies where owner_email like 'e2e-%@example.test' or owner_email like '%@example.invalid' or owner_id in (select id from ju)),
+jl as (select id from cryp2bus.leads where email like 'e2e-%@example.test' or email like '%@example.invalid'),
+jo as (select id from public.mp_orders where seller_company_id in (select id from jc)),
+jf as (select id from public.mp_offers where buyer_company_id in (select id from jc) or order_id in (select id from jo)),
+jt as (select id from public.mp_trades where seller_company_id in (select id from jc) or buyer_company_id in (select id from jc) or order_id in (select id from jo) or offer_id in (select id from jf))
+select jsonb_build_object(
+ 'taken_at', now(), 'project', 'qxymtmbdtlsuiuknpizl (TEST)',
+ 'auth_users', (select jsonb_agg(jsonb_build_object('id', id, 'email', email, 'created_at', created_at)) from auth.users where id in (select id from ju)),
+ 'c2b_companies', (select jsonb_agg(to_jsonb(x)) from public.c2b_companies x where id in (select id from jc)),
+ 'c2b_members', (select jsonb_agg(to_jsonb(x)) from public.c2b_members x where company_id in (select id from jc)),
+ 'c2b_beneficiaries', (select jsonb_agg(to_jsonb(x)) from public.c2b_beneficiaries x where company_id in (select id from jc)),
+ 'c2b_documents', (select jsonb_agg(to_jsonb(x)) from public.c2b_documents x where company_id in (select id from jc)),
+ 'c2b_kyb_cases', (select jsonb_agg(to_jsonb(x)) from public.c2b_kyb_cases x where company_id in (select id from jc)),
+ 'c2b_requests', (select jsonb_agg(to_jsonb(x)) from public.c2b_requests x where company_id in (select id from jc)),
+ 'c2b_messages', (select jsonb_agg(to_jsonb(x)) from public.c2b_messages x where company_id in (select id from jc)),
+ 'c2b_disputes', (select jsonb_agg(to_jsonb(x)) from public.c2b_disputes x where company_id in (select id from jc)),
+ 'c2b_support_tickets', (select jsonb_agg(to_jsonb(x)) from public.c2b_support_tickets x where company_id in (select id from jc)),
+ 'c2b_support_messages', (select jsonb_agg(to_jsonb(x)) from public.c2b_support_messages x where company_id in (select id from jc)),
+ 'c2b_screenings', (select jsonb_agg(to_jsonb(x)) from public.c2b_screenings x where company_id in (select id from jc)),
+ 'mp_orders', (select jsonb_agg(to_jsonb(x)) from public.mp_orders x where id in (select id from jo)),
+ 'mp_offers', (select jsonb_agg(to_jsonb(x)) from public.mp_offers x where id in (select id from jf)),
+ 'mp_trades', (select jsonb_agg(to_jsonb(x)) from public.mp_trades x where id in (select id from jt)),
+ 'mp_movements', (select jsonb_agg(to_jsonb(x)) from public.mp_movements x where trade_id in (select id from jt)),
+ 'mp_cases', (select jsonb_agg(to_jsonb(x)) from public.mp_cases x where trade_id in (select id from jt)),
+ 'leads', (select jsonb_agg(to_jsonb(x)) from cryp2bus.leads x where id in (select id from jl)),
+ 'c2b_state_events', (select jsonb_agg(to_jsonb(x)) from public.c2b_state_events x where entity_id in (select id from jl) or company_id in (select id from jc)),
+ 'c2b_audit_log', (select jsonb_agg(to_jsonb(x)) from public.c2b_audit_log x where company_id in (select id from jc) or actor_id in (select id from ju)),
+ 'c2b_admins', (select jsonb_agg(to_jsonb(x)) from public.c2b_admins x where user_id in (select id from ju)),
+ 'c2b_notifications_count', (select count(*) from public.c2b_notifications where company_id in (select id from jc) or to_email like 'e2e-%@example.test' or to_email like '%@example.invalid')
+) as backup;

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useLoad } from '@/components/app/AppAuth';
+import { PAGE_SIZE, Pager } from '@/components/app/ListTools';
 import { downloadCsv, formatDate } from '@/lib/c2b/config';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 
@@ -292,6 +293,15 @@ export default function AdminLeads() {
   })), [status, assignee, search]);
   const staff = useLoad(async () => must(await supabase.rpc('c2b_admin_lead_staff')) ?? []);
   const rows = list.data?.rows ?? [];
+  const [page, setPage] = useState(1);
+  const [filterKey, setFilterKey] = useState('');
+  const currentKey = status + '|' + assignee + '|' + search;
+  if (filterKey !== currentKey) {
+    setFilterKey(currentKey);
+    setPage(1);
+  }
+  const pager = { page, setPage, from: (page - 1) * PAGE_SIZE };
+  const pageRows = rows.slice(pager.from, pager.from + PAGE_SIZE);
 
   const select = (id) => {
     setSelected(id);
@@ -331,7 +341,7 @@ export default function AdminLeads() {
             <p className="text-sm text-muted-foreground">No leads match.</p>
           ) : (
             <ul className="divide-y divide-border" data-testid="leads-list">
-              {rows.map((l) => (
+              {pageRows.map((l) => (
                 <li key={l.id}>
                   <button type="button" onClick={() => select(l.id)}
                     className={`flex w-full flex-wrap items-center justify-between gap-2 py-3 text-left hover:text-electric ${selected === l.id ? 'text-electric' : ''}`}>
@@ -347,6 +357,7 @@ export default function AdminLeads() {
               ))}
             </ul>
           )}
+          <Pager q={pager} total={list.data ? rows.length : null} shown={pageRows.length} />
         </Card>
         {selected ? <LeadDetail key={selected} id={selected} staff={staff.data ?? []} onChanged={list.reload} /> : (
           <Card><p className="text-sm text-muted-foreground">Select a lead to see details, notes and history.</p></Card>
