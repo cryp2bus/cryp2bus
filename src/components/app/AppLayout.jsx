@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, BarChart3, Inbox, LifeBuoy, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Coins, Inbox, LifeBuoy, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppFooter, AppLogo, Loading } from '@/components/app/AppChrome';
 import { useAppAuth } from '@/components/app/AppAuth';
@@ -31,6 +31,7 @@ function withMarket(nav, item, on) {
 const ADMIN_NAV = [
   { to: '/app/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/app/admin/commission', label: 'Commission', icon: Coins },
   { to: '/app/admin/leads', label: 'Leads', icon: Inbox },
   { to: '/app/admin/companies', label: 'Companies / KYB', icon: ClipboardCheck },
   { to: '/app/admin/compliance', label: 'Compliance checks', icon: ShieldCheck },

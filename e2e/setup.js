@@ -17,6 +17,11 @@ export default async function setup() {
     await api('DELETE', `${url}/rest/v1/c2b_staff_roles?user_id=in.(${ids})`, service);
     await api('DELETE', `${url}/rest/v1/c2b_admins?user_id=in.(${ids})`, service);
   }
+  // Synthetic data of earlier runs (if a teardown did not run): TEST-only RPC, see supabase/seed/test_cleanup_fn.sql.
+  await fetch(`${url}/rest/v1/rpc/c2b_test_cleanup`, {
+    method: 'POST', headers: { apikey: service, Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_hours: 6, p_dry_run: false }),
+  }).catch(() => {});
   const users = { seller: mk('seller'), buyer: mk('buyer'), ops: mk('ops'), comp1: mk('comp1'), comp2: mk('comp2'), admin: mk('admin'), signup: mk('signup') };
   for (const [who, u] of Object.entries(users)) {
     if (who === 'signup') continue;

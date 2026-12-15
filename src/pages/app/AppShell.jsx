@@ -14,6 +14,7 @@ import { AdminMarket, AdminTrade } from '@/pages/app/AdminMarketplace';
 import AdminCompliance from '@/pages/app/AdminCompliance';
 import AdminLeads from '@/pages/app/AdminLeads';
 import AdminAnalytics from '@/pages/app/AdminAnalytics';
+import AdminCommission from '@/pages/app/AdminCommission';
 import { AdminSupport, ClientSupport } from '@/pages/app/Support';
 
 function NotFound() {
@@ -56,6 +57,7 @@ export default function AppShell() {
         <Route path="admin" element={<RequireArea area="admin" />}>
           <Route index element={<AdminOverview />} />
           <Route path="analytics" element={<AdminAnalytics />} />
+          <Route path="commission" element={<AdminCommission />} />
           <Route path="leads" element={<AdminLeads />} />
           <Route path="companies" element={<AdminCompanies />} />
           <Route path="companies/:id" element={<AdminCompany />} />

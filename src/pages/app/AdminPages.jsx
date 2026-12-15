@@ -16,6 +16,7 @@ import { HistoryTable, useHistoryFilter } from '@/pages/app/ClientMoney';
 import { KybProviderCard, ScreeningPanel } from '@/components/app/CompliancePanels';
 import { Download } from 'lucide-react';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
+import { Pager, SearchBox, companyIdsByName, ilikeAny, pageOf, useListQuery } from '@/components/app/ListTools';
 
 function useAdmins() {
   return useLoad(async () => {
@@ -24,38 +25,60 @@ function useAdmins() {
   });
 }
 
-function Stat({ label, value, to }) {
+/** "3 h", "2 d 4 h" since an ISO timestamp. */
+export function ageText(since, now = Date.now()) {
+  if (!since) return '';
+  const mins = Math.max(0, Math.round((now - new Date(since).getTime()) / 60000));
+  if (mins < 60) return mins + ' min';
+  const h = Math.floor(mins / 60);
+  if (h < 24) return h + ' h';
+  const d = Math.floor(h / 24);
+  return d + ' d' + (h % 24 ? ' ' + (h % 24) + ' h' : '');
+}
+
+function Stat({ label, q, to, testId, slaHours = 24 }) {
+  const n = q?.n;
+  const late = n > 0 && q.oldest && Date.now() - new Date(q.oldest).getTime() > slaHours * 3600 * 1000;
   return (
-    <Link to={to} className="glass rounded-2xl p-5 transition-colors hover:border-electric/50">
+    <Link to={to} data-testid={testId} className="glass rounded-2xl p-5 transition-colors hover:border-electric/50">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-3xl font-semibold">{value ?? '—'}</p>
+      <p className="mt-1 font-display text-3xl font-semibold">{n ?? '—'}</p>
+      <p className={'mt-1 text-xs ' + (late ? 'text-amber-500' : 'text-muted-foreground')}>
+        {n > 0 && q.oldest ? 'oldest waiting ' + ageText(q.oldest) : n === 0 ? 'nothing waiting' : ' '}
+      </p>
     </Link>
   );
 }
 
 export function AdminOverview() {
-  const d = useLoad(async () => {
-    const count = async (table, col, val) => (await supabase.from(table).select('id', { count: 'exact', head: true }).eq(col, val)).count;
-    const disputes = (await supabase.from('c2b_disputes').select('id', { count: 'exact', head: true }).in('status', ['open', 'resolution_proposed'])).count;
-    const [submitted, pending, accepted, confirm, beneficiaries, fees] = await Promise.all([
-      count('c2b_companies', 'status', 'submitted'), count('c2b_requests', 'status', 'pending'), count('c2b_requests', 'status', 'accepted'),
-      count('c2b_requests', 'status', 'awaiting_confirmation'), count('c2b_beneficiaries', 'status', 'pending'), count('c2b_fee_changes', 'status', 'pending'),
-    ]);
-    return { submitted, pending, accepted, confirm, beneficiaries, fees, disputes };
-  });
+  const d = useLoad(async () => must(await supabase.rpc('c2b_admin_overview')));
+  const v = d.data ?? {};
+  const waiting = Object.entries(v).filter(([, q]) => q && typeof q === 'object' && q.n > 0).length;
   return (
     <>
-      <PageHeading title="Back office" subtitle="KYB reviews and manual execution of client requests. Every action is recorded in the audit log." />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <Stat label="KYB to review" value={d.data?.submitted} to="/app/admin/companies?status=submitted" />
-        <Stat label="Wallets & IBANs to review" value={d.data?.beneficiaries} to="/app/admin/beneficiaries?status=pending" />
-        <Stat label="Requests to quote" value={d.data?.pending} to="/app/admin/requests?status=pending" />
-        <Stat label="Accepted, to execute" value={d.data?.accepted} to="/app/admin/requests?status=accepted" />
-        <Stat label="Waiting for 2nd admin" value={d.data?.confirm} to="/app/admin/requests?status=awaiting_confirmation" />
-        <Stat label="Fee change to approve" value={d.data?.fees} to="/app/admin/fees" />
-        <Stat label="Open disputes" value={d.data?.disputes} to="/app/admin/disputes" />
+      <PageHeading title="Back office" subtitle="Every queue that needs staff, with how long the oldest item has been waiting. Every action is recorded in the audit log." />
+      {d.error ? <FormError message={errorText(d.error)} /> : null}
+      <h2 className="mt-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Clients and onboarding</h2>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="overview-onboarding">
+        <Stat testId="ov-leads" label="New website leads" q={v.leads_new} to="/app/admin/leads?status=new" />
+        <Stat testId="ov-kyb" label="KYB to review" q={v.kyb} to="/app/admin/companies?status=submitted" slaHours={48} />
+        <Stat testId="ov-kyt" label="KYT alerts to decide" q={v.kyt} to="/app/admin/compliance" />
+        <Stat testId="ov-beneficiaries" label="Wallets & IBANs to review" q={v.beneficiaries} to="/app/admin/beneficiaries?status=pending" />
+      </div>
+      <h2 className="mt-6 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Deals and service</h2>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="overview-deals">
+        <Stat testId="ov-quote" label="Requests to quote" q={v.to_quote} to="/app/admin/requests?status=pending" slaHours={2} />
+        <Stat testId="ov-execute" label="Accepted, to execute" q={v.to_execute} to="/app/admin/requests?status=accepted" slaHours={4} />
+        <Stat testId="ov-confirm" label="Waiting for 2nd admin" q={v.to_confirm} to="/app/admin/requests?status=awaiting_confirmation" slaHours={4} />
+        <Stat testId="ov-support" label="Support: waiting for our reply" q={v.support_waiting} to="/app/admin/support" />
+        {v.market_enabled ? <Stat testId="ov-market" label="Marketplace: needs staff" q={v.market} to="/app/admin/market" /> : null}
+        <Stat testId="ov-disputes" label="Open disputes" q={v.disputes} to="/app/admin/disputes" slaHours={72} />
+        <Stat testId="ov-fees" label="Fee change to approve" q={v.fees} to="/app/admin/fees" />
       </div>
       <Notice tone="muted">
+        {d.data ? (waiting ? waiting + ' queue(s) need attention. ' : 'All queues are empty. ') : ''}
+        The age turns amber when the oldest item waits longer than the internal target (2 h to quote, 4 h to execute or confirm, 24 h for leads, support,
+        KYT and wallets, 48 h for KYB, 72 h for disputes). Targets are internal guidance, not client commitments.
         Four-eyes rules: one admin records a manual transaction and a different admin confirms it; fee changes need a second admin; nobody reviews or executes
         for their own company or approves details they entered.
       </Notice>
@@ -74,30 +97,56 @@ function useStatusParam(defaultValue) {
   return [status, setStatus];
 }
 
+const COMPANY_COLUMNS = 'id,legal_name,registration_number,country,business_type,monthly_volume,owner_email,contact_name,contact_phone,status,submitted_at,reviewed_at,created_at';
+const COMPANY_SEARCH = ['legal_name', 'owner_email', 'registration_number', 'country', 'contact_name'];
+
+function companyQuery(status, search, opts) {
+  let q = supabase.from('c2b_companies').select(COMPANY_COLUMNS, opts).order('submitted_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
+  if (status !== 'all') q = q.eq('status', status);
+  const or = ilikeAny(COMPANY_SEARCH, search);
+  return or ? q.or(or) : q;
+}
+
 export function AdminCompanies() {
   const [status, setStatus] = useStatusParam('submitted');
-  const list = useLoad(async () => {
-    let q = supabase.from('c2b_companies').select('id,legal_name,country,owner_email,status,submitted_at,created_at').order('submitted_at', { ascending: false, nullsFirst: false });
-    if (status !== 'all') q = q.eq('status', status);
-    return must(await q);
-  }, [status]);
+  const lq = useListQuery(status);
+  const list = useLoad(async () => pageOf(await companyQuery(status, lq.search, { count: 'exact' }).range(lq.from, lq.to)), [status, lq.key]);
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const rows = must(await companyQuery(status, lq.search).limit(5000));
+      downloadCsv(`cryp2bus-companies-${status}-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Company', 'Registration no.', 'Country', 'Business type', 'Monthly volume', 'Owner email', 'Contact', 'Phone', 'Status', 'Submitted (UTC)', 'Reviewed (UTC)', 'Created (UTC)'],
+        rows.map((c) => [c.legal_name, c.registration_number, c.country, c.business_type, c.monthly_volume, c.owner_email, c.contact_name, c.contact_phone,
+          COMPANY_STATUS[c.status]?.label ?? c.status, c.submitted_at, c.reviewed_at, c.created_at]));
+    } catch (e) {
+      window.alert(errorText(e));
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <>
       <PageHeading
         title="Companies / KYB"
         action={
-          <SelectInput id="status" className="w-48" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="submitted">To review</option><option value="draft">Onboarding</option><option value="approved">Approved</option>
-            <option value="rejected">Changes needed</option><option value="all">All</option>
-          </SelectInput>
+          <div className="flex flex-wrap gap-2">
+            <SearchBox q={lq} id="company-search" placeholder="Search name, email, reg. no…" />
+            <SelectInput id="status" className="w-48" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="submitted">To review</option><option value="draft">Onboarding</option><option value="approved">Approved</option>
+              <option value="rejected">Changes needed</option><option value="all">All</option>
+            </SelectInput>
+            <Button variant="outline" disabled={exporting || !list.data?.total} onClick={exportCsv} data-testid="companies-export"><Download className="h-4 w-4" />Export CSV</Button>
+          </div>
         }
       />
       <Card>
-        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
-          <p className="text-sm text-muted-foreground">Nothing here.</p>
+        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.rows.length ? (
+          <p className="text-sm text-muted-foreground">{lq.search ? 'No companies match the search.' : 'Nothing here.'}</p>
         ) : (
-          <ul className="divide-y divide-border">
-            {list.data.map((c) => (
+          <ul className="divide-y divide-border" data-testid="companies-list">
+            {list.data.rows.map((c) => (
               <li key={c.id}>
                 <Link to={`/app/admin/companies/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 py-3 hover:text-electric">
                   <div className="min-w-0">
@@ -110,6 +159,7 @@ export function AdminCompanies() {
             ))}
           </ul>
         )}
+        <Pager q={lq} total={list.data?.total} shown={list.data?.rows.length} />
       </Card>
     </>
   );
@@ -409,29 +459,38 @@ export function AdminRequests() {
   const admins = useAdmins();
   const [status, setStatus] = useStatusParam('pending');
   const fees = useLoad(async () => must(await supabase.from('c2b_fee_settings').select('*').single()));
+  const lq = useListQuery(status);
   const list = useLoad(async () => {
-    let q = supabase.from('c2b_requests').select('*, c2b_companies(legal_name)').order('created_at', { ascending: status === 'pending' || status === 'awaiting_confirmation' });
+    let q = supabase.from('c2b_requests').select('*, c2b_companies(legal_name)', { count: 'exact' }).order('created_at', { ascending: status === 'pending' || status === 'awaiting_confirmation' });
     if (status !== 'all') q = q.eq('status', status);
-    return must(await q.limit(200));
-  }, [status]);
+    if (lq.search) {
+      const ids = await companyIdsByName(supabase, lq.search);
+      const or = ilikeAny(['ref', 'destination', 'beneficiary', 'invoice_number', 'tx_reference', 'asset'], lq.search, ids.length ? [`company_id.in.(${ids.join(',')})`] : []);
+      if (or) q = q.or(or);
+    }
+    return pageOf(await q.range(lq.from, lq.to));
+  }, [status, lq.key]);
   return (
     <>
       <PageHeading
         title="Requests"
         subtitle="Quote, wait for the client to accept, execute manually, record the reference. A second admin confirms."
         action={
-          <SelectInput id="status" className="w-52" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="pending">To quote</option><option value="quoted">Quoted</option><option value="accepted">To execute</option>
-            <option value="awaiting_confirmation">Waiting for 2nd admin</option><option value="executed">Executed</option>
-            <option value="rejected">Rejected</option><option value="cancelled">Cancelled</option><option value="all">All</option>
-          </SelectInput>
+          <div className="flex flex-wrap gap-2">
+            <SearchBox q={lq} id="request-search" placeholder="Search ref, company, wallet, invoice…" />
+            <SelectInput id="status" className="w-52" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="pending">To quote</option><option value="quoted">Quoted</option><option value="accepted">To execute</option>
+              <option value="awaiting_confirmation">Waiting for 2nd admin</option><option value="executed">Executed</option>
+              <option value="rejected">Rejected</option><option value="cancelled">Cancelled</option><option value="all">All</option>
+            </SelectInput>
+          </div>
         }
       />
-      {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
-        <Card><p className="text-sm text-muted-foreground">Nothing here.</p></Card>
+      {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.rows.length ? (
+        <Card><p className="text-sm text-muted-foreground">{lq.search ? 'No requests match the search.' : 'Nothing here.'}</p></Card>
       ) : (
-        <div className="space-y-3">
-          {list.data.map((r) => (
+        <div className="space-y-3" data-testid="requests-list">
+          {list.data.rows.map((r) => (
             <Card key={r.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -461,6 +520,7 @@ export function AdminRequests() {
           ))}
         </div>
       )}
+      <Pager q={lq} total={list.data?.total} shown={list.data?.rows.length} />
     </>
   );
 }
@@ -482,16 +542,26 @@ const ACTION_LABELS = {
 };
 
 export function AdminAudit() {
-  const list = useLoad(async () => must(await supabase.from('c2b_audit_log').select('*').order('at', { ascending: false }).limit(300)));
+  const lq = useListQuery();
+  const list = useLoad(async () => {
+    let q = supabase.from('c2b_audit_log').select('*', { count: 'exact' }).order('at', { ascending: false });
+    if (lq.search) {
+      const ids = await companyIdsByName(supabase, lq.search);
+      const or = ilikeAny(['action', 'actor_email', 'entity', 'details->>ref', 'details->>email'], lq.search, ids.length ? [`company_id.in.(${ids.join(',')})`] : []);
+      if (or) q = q.or(or);
+    }
+    return pageOf(await q.range(lq.from, lq.to));
+  }, [lq.key]);
   return (
     <>
-      <PageHeading title="Audit log" subtitle="Append-only record of client and admin actions. Nobody can edit or delete entries from the app." />
+      <PageHeading title="Audit log" subtitle="Append-only record of client and admin actions. Nobody can edit or delete entries from the app."
+        action={<SearchBox q={lq} id="audit-search" placeholder="Search action, email, ref, company…" />} />
       <Card>
-        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.length ? (
-          <p className="text-sm text-muted-foreground">No entries yet.</p>
+        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : !list.data.rows.length ? (
+          <p className="text-sm text-muted-foreground">{lq.search ? 'No entries match the search.' : 'No entries yet.'}</p>
         ) : (
-          <ul className="divide-y divide-border text-sm">
-            {list.data.map((e) => (
+          <ul className="divide-y divide-border text-sm" data-testid="audit-list">
+            {list.data.rows.map((e) => (
               <li key={e.id} className="py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">{ACTION_LABELS[e.action] ?? e.action}</span>
@@ -511,6 +581,7 @@ export function AdminAudit() {
             ))}
           </ul>
         )}
+        <Pager q={lq} total={list.data?.total} shown={list.data?.rows.length} />
       </Card>
     </>
   );
@@ -523,14 +594,20 @@ export function AdminBeneficiaries() {
   const auth = useAppAuth();
   const staffRoles = useStaffRoles();
   const canReview = staffCan(staffRoles, ['compliance', 'admin']);
+  const lq = useListQuery(status);
   const list = useLoad(async () => {
-    let q = supabase.from('c2b_beneficiaries').select('*, c2b_companies(legal_name, owner_id)').order('created_at', { ascending: true });
+    let q = supabase.from('c2b_beneficiaries').select('*, c2b_companies(legal_name, owner_id)', { count: 'exact' }).order('created_at', { ascending: status === 'pending' });
     if (status !== 'all') q = q.eq('status', status);
-    const rows = must(await q.limit(300));
+    if (lq.search) {
+      const ids = await companyIdsByName(supabase, lq.search);
+      const or = ilikeAny(['label', 'holder_name', 'iban', 'address', 'bank_name'], lq.search, ids.length ? [`company_id.in.(${ids.join(',')})`] : []);
+      if (or) q = q.or(or);
+    }
+    const { rows, total } = pageOf(await q.range(lq.from, lq.to));
     const ids = rows.filter((b) => b.kind === 'wallet').map((b) => b.id);
     const scr = ids.length ? must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'beneficiary').in('subject_id', ids).order('created_at', { ascending: false })) : [];
-    return rows.map((b) => ({ ...b, screenings: scr.filter((x) => x.subject_id === b.id) }));
-  }, [status]);
+    return { total, rows: rows.map((b) => ({ ...b, screenings: scr.filter((x) => x.subject_id === b.id) })) };
+  }, [status, lq.key]);
   const decide = async (b, decision) => {
     setError('');
     const reason = (reasons[b.id] || '').trim();
@@ -547,15 +624,19 @@ export function AdminBeneficiaries() {
         title="Wallets & bank accounts"
         subtitle="Check that the holder matches the company (or the invoice for suppliers) before approving. Approved details are locked."
         action={
-          <SelectInput id="status" className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="pending">To review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="archived">Archived</option><option value="all">All</option>
-          </SelectInput>
+          <div className="flex flex-wrap gap-2">
+            <SearchBox q={lq} id="beneficiary-search" placeholder="Search label, holder, IBAN, address…" />
+            <SelectInput id="status" className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="pending">To review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="archived">Archived</option><option value="all">All</option>
+            </SelectInput>
+          </div>
         }
       />
       <FormError message={error} />
-      {list.loading && !list.data ? <Loading /> : !list.data?.length ? <Card><p className="text-sm text-muted-foreground">Nothing here.</p></Card> : (
+      {list.error ? <FormError message={errorText(list.error)} /> : null}
+      {list.loading && !list.data ? <Loading /> : !list.data?.rows.length ? <Card><p className="text-sm text-muted-foreground">{lq.search ? 'Nothing matches the search.' : 'Nothing here.'}</p></Card> : (
         <div className="space-y-3">
-          {list.data.map((b) => (
+          {list.data.rows.map((b) => (
             <Card key={b.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -587,6 +668,7 @@ export function AdminBeneficiaries() {
           ))}
         </div>
       )}
+      <Pager q={lq} total={list.data?.total} shown={list.data?.rows.length} />
     </>
   );
 }
