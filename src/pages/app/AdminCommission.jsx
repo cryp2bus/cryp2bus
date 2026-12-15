@@ -31,7 +31,7 @@ function Table({ head, rows, testId, empty = 'No executed deals in the period.' 
   if (!rows.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[32rem] text-sm" data-testid={testId}>
+      <table className={(head.length > 5 ? "min-w-[36rem] " : "") + "w-full text-sm"} data-testid={testId}>
         <thead>
           <tr className="text-left text-xs text-muted-foreground">
             {head.map((h, i) => <th key={h} className={'py-2 pr-3 font-medium' + (i ? ' text-right' : '')}>{h}</th>)}
