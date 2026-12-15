@@ -70,6 +70,12 @@ test('support RLS: another company cannot read or reply', async () => {
   expect(reply.status).toBeGreaterThanOrEqual(400);
   const status = await rpcAs(seller, 'c2b_admin_support_set_status', { p_ticket: mine[0].id, p_status: 'resolved' });
   expect(status.status).toBeGreaterThanOrEqual(400);
+  // leave the e2e request resolved so the TEST back office queue shows only the demo requests as open
+  const opsToken = await apiStaffSession(state.users.ops);
+  for (const t of mine) {
+    const done = await rpcAs(opsToken, 'c2b_admin_support_set_status', { p_ticket: t.id, p_status: 'resolved' });
+    expect(done.status).toBe(200);
+  }
 });
 
 test('analytics page for staff; RPC refused to clients', async ({ browser }) => {
