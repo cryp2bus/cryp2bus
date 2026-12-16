@@ -9,7 +9,7 @@ import { useCompany } from '@/pages/app/ClientPages';
 import { useBeneficiaries } from '@/pages/app/ClientMoney';
 import { CasePanel, TradeChat, TradeSummary, TradeTimeline, loadTradeRoom } from '@/pages/app/MarketShared';
 import { FIAT, NETWORKS, canDo, crypto8, formatDate, money, priceFmt } from '@/lib/c2b/config';
-import { networksFor, parseDecimal } from '@/lib/c2b/numbers';
+import { networksFor, parseDecimal, roundHalfUp } from '@/lib/c2b/numbers';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { OFFER_STATUS, ORDER_STATUS, TRADE_STATUS, dueIn, useFeatureFlag } from '@/lib/c2b/marketplace';
 
@@ -87,7 +87,7 @@ function CreateOrder({ accounts, onDone }) {
         <Field id="o-rate" label={`Price per ${f.asset} in ${f.fiat}`}><TextInput id="o-rate" inputMode="decimal" required value={f.rate} onChange={set('rate')} /></Field>
         {amountN > 0 && rateN > 0 ? (
           <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="order-preview">
-            {crypto8(amountN, f.asset)} × {priceFmt(rateN)} {f.fiat} = {money(Math.round(amountN * rateN * 100) / 100, f.fiat)} before fees. Use a dot or a comma for decimals.
+            {crypto8(amountN, f.asset)} × {priceFmt(rateN)} {f.fiat} = {money(roundHalfUp(amountN * rateN, 2), f.fiat)} before fees. Use a dot or a comma for decimals.
           </p>
         ) : null}
         <Field id="o-account" label="Your bank account for the payment">

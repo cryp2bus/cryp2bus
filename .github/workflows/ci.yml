@@ -28,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: node --test tests/*.test.mjs
       - name: Build (PROD-like)
         run: npm run build
         env:
@@ -70,3 +71,4 @@ jobs:
           for f in supabase/functions/*/index.ts; do
             echo "check $f"; deno check --no-lock --node-modules-dir=none "$f"
           done
+      - run: deno test --no-check --no-lock --node-modules-dir=none --allow-read tests/qa-invoice-ocr.test.ts

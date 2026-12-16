@@ -64,11 +64,11 @@ set local role authenticated;
 select pg_temp.as_user('a0000000-0000-0000-0000-0000000000a1');
 do $$ declare v_id uuid; begin
   select id into v_id from public.c2b_requests where company_id = '33333333-3333-3333-3333-333333333333' and asset = 'USDT' and amount = 100;
-  perform pg_temp.expect_error(format($$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, -1)$$, v_id), '22023');
-  perform pg_temp.expect_error(format($$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 0)$$, v_id), '22023');
-  perform pg_temp.expect_error(format($$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 1441)$$, v_id), '22023');
-  perform pg_temp.expect_error(format($$select public.c2b_admin_quote_request(%L, 0.0000001, 0.5, 0, 30)$$, v_id), '22023');
-  perform pg_temp.expect_error(format($$select public.c2b_admin_quote_request(%L, 1.0, 0.2, 0, 30)$$, v_id), 'P0001');
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, -1)$qa$, v_id), '22023');
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 0)$qa$, v_id), '22023');
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 1441)$qa$, v_id), '22023');
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 0.0000001, 0.5, 0, 30)$qa$, v_id), '22023');
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.2, 0, 30)$qa$, v_id), 'P0001');
   perform public.c2b_admin_quote_request(v_id, 1.0, 0.5, 0, 30);
   if (select status from public.c2b_requests where id = v_id) <> 'quoted' then raise exception 'FAIL: valid quote'; end if;
 end $$;
@@ -80,7 +80,7 @@ select pg_temp.as_user('e0000000-0000-0000-0000-0000000000e1');
 do $$ declare v_id uuid; begin
   select id into v_id from public.c2b_requests where company_id = '33333333-3333-3333-3333-333333333333' and asset = 'USDT' and amount = 100;
   perform public.c2b_cancel_request(v_id);
-  perform pg_temp.expect_error(format($$select public.c2b_accept_quote(%L)$$, v_id), 'P0001');
+  perform pg_temp.expect_error(format($qa$select public.c2b_accept_quote(%L)$qa$, v_id), 'P0001');
 end $$;
 do $$ declare v_id uuid; begin
   v_id := (public.c2b_create_request('buy', 'USDT', 'EUR', 200, 'fiat', '33333333-0000-0000-0000-000000000001')).id;
@@ -90,7 +90,7 @@ reset role;
 update public.c2b_requests set status = 'quoted', quote_valid_until = now() - interval '1 minute', quote_price = 1, quote_total_fiat = 200 where id = current_setting('qa.req')::uuid;
 set local role authenticated;
 select pg_temp.as_user('e0000000-0000-0000-0000-0000000000e1');
-select pg_temp.expect_error(format($$select public.c2b_accept_quote(%L)$$, current_setting('qa.req')), 'P0001');
+select pg_temp.expect_error(format($qa$select public.c2b_accept_quote(%L)$qa$, current_setting('qa.req')), 'P0001');
 reset role;
 
 -- dispute holds execution
@@ -102,7 +102,7 @@ do $$ declare v_id uuid; begin
 end $$;
 set local role authenticated;
 select pg_temp.as_user('a0000000-0000-0000-0000-0000000000a1');
-select pg_temp.expect_error(format($$select public.c2b_admin_prepare_execution(%L, 'tx-qa-1234')$$, current_setting('qa.req')), '55000');
+select pg_temp.expect_error(format($qa$select public.c2b_admin_prepare_execution(%L, 'tx-qa-1234')$qa$, current_setting('qa.req')), '55000');
 reset role;
 update public.c2b_disputes set status = 'withdrawn' where request_id = current_setting('qa.req')::uuid;
 set local role authenticated;
@@ -113,7 +113,7 @@ insert into public.c2b_disputes (request_id, company_id, opened_by, opened_by_em
 select current_setting('qa.req')::uuid, '33333333-3333-3333-3333-333333333333', 'e0000000-0000-0000-0000-0000000000e1', 'qa-client@example.test', 'QA dispute after execution recorded';
 set local role authenticated;
 select pg_temp.as_user('b0000000-0000-0000-0000-0000000000b1');
-select pg_temp.expect_error(format($$select public.c2b_admin_confirm_execution(%L, true)$$, current_setting('qa.req')), '55000');
+select pg_temp.expect_error(format($qa$select public.c2b_admin_confirm_execution(%L, true)$qa$, current_setting('qa.req')), '55000');
 reset role;
 
 -- invitation link follows the environment
