@@ -1,5 +1,5 @@
 -- QA 15 Dec 2026: server guards (migration 20261217100000).
-create function pg_temp.as_user(p_id uuid) returns void language sql as $$
+create function pg_temp.as_user(p_id uuid) returns void language sql security definer as $$
   select set_config('request.jwt.claims',
     json_build_object('sub', p_id, 'role', 'authenticated', 'aal', 'aal2',
                       'email', (select email from auth.users where id = p_id))::text, true);
