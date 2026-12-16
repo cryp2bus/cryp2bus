@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import LeadForm from '@/components/lead/LeadForm';
 
@@ -37,11 +37,28 @@ export function useLeadModal() {
   return useContext(LeadModalContext);
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function LeadModal({ onClose, source, title, message, extra, interest }) {
+  const dialog = useRef(null);
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const opener = document.activeElement;
+    const first = dialog.current?.querySelector('input:not([type="hidden"]), select, textarea');
+    (first || dialog.current)?.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key !== 'Tab' || !dialog.current) return;
+      const items = [...dialog.current.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!items.length) return;
+      const idx = items.indexOf(document.activeElement);
+      if (e.shiftKey && idx <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+      else if (!e.shiftKey && (idx === items.length - 1 || idx === -1)) { e.preventDefault(); items[0].focus(); }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (opener && typeof opener.focus === 'function') opener.focus();
+    };
   }, [onClose]);
 
   return (
@@ -50,6 +67,8 @@ function LeadModal({ onClose, source, title, message, extra, interest }) {
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title || 'Apply for our services now'}

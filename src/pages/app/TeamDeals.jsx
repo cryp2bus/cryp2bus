@@ -7,7 +7,7 @@ import { Badge, Card, FormError, Loading, Notice, PageHeading } from '@/componen
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import {
   ADMIN_REQUEST_STATUS, ASSETS, DISPUTE_OUTCOME, DISPUTE_STATUS, FIAT, REQUEST_KINDS, REQUEST_STATUS, ROLES,
-  canDo, crypto8, downloadJson, formatAmount, formatDate, money, pairLabel,
+  canDo, crypto8, downloadJson, formatAmount, formatDate, money, pairLabel, priceFmt,
 } from '@/lib/c2b/config';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
@@ -504,6 +504,7 @@ export function RequestDetail({ admin = false }) {
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-muted-foreground">{REQUEST_KINDS[r.kind].destination}</dt><dd className="break-all">{r.beneficiary} · {r.destination}{r.network ? ` (${r.network})` : ''}</dd></div>
           {r.quote_total_fiat ? <div><dt className="text-xs text-muted-foreground">Quote</dt><dd>{money(r.quote_total_fiat, r.fiat)} · {crypto8(r.quote_asset_amount, r.asset)} · fee {money(r.quote_fee_amount, r.fiat)}</dd></div> : null}
+          {r.quote_price ? <div><dt className="text-xs text-muted-foreground">Quote terms</dt><dd data-testid="quote-terms">Client price {priceFmt(r.quote_price)} {r.fiat} per {r.asset} · base rate {priceFmt(r.quote_rate)} · spread {Number(r.quote_spread_pct)}% · fee {Number(r.quote_fee_pct)}%{r.quote_valid_until ? ` · valid until ${formatDate(r.quote_valid_until)}` : ''}</dd></div> : null}
           {r.status === 'executed' ? <div><dt className="text-xs text-muted-foreground">Executed</dt><dd className="break-all">{formatDate(r.confirmed_at)} · Ref {r.tx_reference}</dd></div> : null}
           {r.status === 'rejected' && r.reject_reason ? <div><dt className="text-xs text-muted-foreground">Reason</dt><dd>{r.reject_reason}</dd></div> : null}
           {r.status === 'cancelled' ? <div><dt className="text-xs text-muted-foreground">Closed</dt><dd>{r.cancel_reason === 'expired' ? 'Automatically, after no activity' : 'Cancelled by the client'}</dd></div> : null}

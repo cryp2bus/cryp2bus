@@ -1,3 +1,4 @@
+import { roundHalfUp } from './numbers.js';
 export const COMPANY_STATUS = {
   none: { label: 'Not started', tone: 'muted', summary: 'Add the company profile to start onboarding.' },
   draft: { label: 'Onboarding', tone: 'amber', summary: 'Complete the company profile and upload the documents, then submit for review.' },
@@ -74,8 +75,8 @@ export function pairLabel(request) {
 export function quoteNumbers({ kind, amount, unit, rate, feePct, spreadPct }) {
   const f = feePct / 100;
   const s = spreadPct / 100;
-  const r2 = (n) => Math.round(n * 100) / 100;
-  const r8 = (n) => Math.round(n * 1e8) / 1e8;
+  const r2 = (n) => roundHalfUp(n, 2);
+  const r8 = (n) => roundHalfUp(n, 8);
   const price = kind === 'sell' || kind === 'payout' ? rate * (1 - s) : rate * (1 + s);
   if (!(price > 0) || !(amount > 0)) return null;
   if (kind === 'payout') {
@@ -102,6 +103,19 @@ export function quoteNumbers({ kind, amount, unit, rate, feePct, spreadPct }) {
 export function money(n, cur) {
   if (n === null || n === undefined) return '—';
   return `${Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+}
+
+/** Fiat amount that keeps small non-zero values visible (0.001 EUR is not shown as 0.00 EUR). */
+export function fiatAmount(n, cur) {
+  if (n === null || n === undefined) return '—';
+  const v = Number(n);
+  return `${v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 8 })} ${cur}`;
+}
+
+/** Price with enough digits to reproduce the calculated amounts (up to 8 decimals). */
+export function priceFmt(n) {
+  if (n === null || n === undefined) return '—';
+  return Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 }
 
 export function crypto8(n, asset) {
@@ -133,12 +147,12 @@ export function downloadCsv(filename, header, rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const CSV_HEADER = ['Reference', 'Created (UTC)', 'Type', 'Status', 'Crypto', 'Currency', 'Requested amount', 'Requested in', 'Rate', 'Fee %', 'Spread %',
-  'Crypto amount', 'Fiat amount', 'Fee', 'Total fiat', 'Beneficiary', 'Destination', 'Network', 'Invoice no.', 'Transaction reference', 'Executed (UTC)'];
+export const CSV_HEADER = ['Reference', 'Created (UTC)', 'Type', 'Status', 'Crypto', 'Currency', 'Requested amount', 'Requested in', 'Base rate', 'Fee %', 'Spread %',
+  'Client price', 'Crypto amount', 'Fiat amount', 'Fee', 'Total fiat', 'Beneficiary', 'Destination', 'Network', 'Invoice no.', 'Transaction reference', 'Executed (UTC)'];
 
 export function csvRow(r, company) {
   return [r.ref, r.created_at, REQUEST_KINDS[r.kind]?.label ?? r.kind, r.status, r.asset, r.fiat, r.amount, r.amount_unit === 'asset' ? r.asset : r.fiat,
-    r.quote_rate, r.quote_fee_pct, r.quote_spread_pct, r.quote_asset_amount, r.quote_fiat_amount, r.quote_fee_amount, r.quote_total_fiat,
+    r.quote_rate, r.quote_fee_pct, r.quote_spread_pct, r.quote_price, r.quote_asset_amount, r.quote_fiat_amount, r.quote_fee_amount, r.quote_total_fiat,
     r.beneficiary, r.destination, r.network, r.invoice_number, r.tx_reference, r.confirmed_at, ...(company !== undefined ? [company] : [])];
 }
 

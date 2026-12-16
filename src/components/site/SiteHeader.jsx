@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,12 @@ const NAV = [
 
 export default function SiteHeader() {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   const { pathname } = useLocation();
   const { openLeadModal } = useLeadModal();
 
@@ -76,6 +82,8 @@ export default function SiteHeader() {
               className="xl:hidden p-2 text-foreground"
               onClick={() => setOpen(!open)}
               aria-label="Menu"
+              aria-expanded={open}
+              aria-controls="site-mobile-menu"
             >
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -85,6 +93,8 @@ export default function SiteHeader() {
             className="md:hidden p-2 text-foreground -mr-1"
             onClick={() => setOpen(!open)}
             aria-label="Menu"
+            aria-expanded={open}
+            aria-controls="site-mobile-menu"
           >
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -92,7 +102,7 @@ export default function SiteHeader() {
       </div>
 
       {open && (
-        <div className="xl:hidden border-t border-border bg-card/95 backdrop-blur-xl max-h-[calc(100dvh-3.5rem)] overflow-y-auto">
+        <div id="site-mobile-menu" className="xl:hidden border-t border-border bg-card/95 backdrop-blur-xl max-h-[calc(100dvh-3.5rem)] overflow-y-auto">
           <div className="px-4 py-4 space-y-1">
             {NAV.map((n) => (
               <Link

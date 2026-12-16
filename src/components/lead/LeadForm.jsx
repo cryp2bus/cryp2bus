@@ -37,16 +37,21 @@ const VOLUMES = ['', 'Under €50,000', '€50,000 – €250,000', '€250,000 
 const input =
   'w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-electric';
 
+let fieldSeq = 0;
 function Field({ label, required, error, children, className = '' }) {
+  const id = `lead-field-${++fieldSeq}-${label.replace(/\W+/g, '-').toLowerCase()}`;
+  const child = children && typeof children === 'object' && children.props
+    ? { ...children, props: { ...children.props, id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? `${id}-error` : undefined } }
+    : children;
   return (
-    <label className={`block ${className}`}>
-      <span className="block text-xs font-medium text-muted-foreground mb-1.5">
+    <div className={`block ${className}`}>
+      <label htmlFor={id} className="block text-xs font-medium text-muted-foreground mb-1.5">
         {label}
         {required ? <span className="text-destructive"> *</span> : <span className="text-muted-foreground/60"> (optional)</span>}
-      </span>
-      {children}
-      {error && <span className="block text-xs text-destructive mt-1">{error}</span>}
-    </label>
+      </label>
+      {child}
+      {error && <span id={`${id}-error`} className="block text-xs text-destructive mt-1">{error}</span>}
+    </div>
   );
 }
 
@@ -77,6 +82,8 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
   const [status, setStatus] = useState('idle');
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaMsg, setCaptchaMsg] = useState('');
+  const [captchaExpired, setCaptchaExpired] = useState(false);
+  const formRef = useRef(null);
   const captcha = useRef(null); // idle | sending | done | error
   const doneRef = useRef(null);
 
@@ -96,13 +103,15 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
     }
   };
 
+  // Phone is optional when the visitor prefers email (Privacy Notice: phone is optional).
+  const phoneOptional = form.contact_channel === 'email';
   const validate = () => {
     const e = {};
     if ((form.company || '').trim().length < 2) e.company = VALIDATION_MESSAGES.company;
     if (!form.country) e.country = 'Select the country where the company is registered';
     if (!isValidName(form.name)) e.name = VALIDATION_MESSAGES.name;
     if (!isValidEmail(form.email)) e.email = VALIDATION_MESSAGES.email;
-    if (!isValidPhone(form.phone)) e.phone = VALIDATION_MESSAGES.phone;
+    if (phoneOptional ? (form.phone.trim() && !isValidPhone(form.phone)) : !isValidPhone(form.phone)) e.phone = VALIDATION_MESSAGES.phone;
     if (!form.contact_channel) e.contact_channel = VALIDATION_MESSAGES.contact_channel;
     if (HANDLE_REQUIRED.has(form.contact_channel) && (form.contact_handle || '').trim().length < 2) {
       e.contact_handle = VALIDATION_MESSAGES.contact_handle;
@@ -115,7 +124,13 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
     ev.preventDefault();
     const e = validate();
     setErrors(e);
-    if (Object.keys(e).length) return;
+    if (Object.keys(e).length) {
+      setTimeout(() => {
+        const el = formRef.current?.querySelector('[aria-invalid="true"]');
+        if (el) el.focus();
+      }, 0);
+      return;
+    }
 
     // Honeypot: real visitors never see this field.
     if (form.website_url) {
@@ -175,7 +190,7 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
   const needsHandle = HANDLE_REQUIRED.has(form.contact_channel);
 
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-4">
+    <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-4">
       <div className={`grid gap-4 ${compact ? '' : 'sm:grid-cols-2'}`}>
         <Field label="Company name" required error={errors.company}>
           <input className={input} value={form.company} onChange={set('company')} autoComplete="organization" placeholder="Acme GmbH" />
@@ -202,7 +217,7 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <Field label="Work email" required error={errors.email}>
           <input className={input} type="email" value={form.email} onChange={set('email')} autoComplete="email" placeholder="jane@company.com" />
         </Field>
-        <Field label="Phone" required error={errors.phone}>
+        <Field label="Phone" required={!phoneOptional} error={errors.phone}>
           <input className={input} type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" placeholder="+49 30 1234567" />
         </Field>
         <Field label="Preferred contact channel" required error={errors.contact_channel}>
@@ -287,7 +302,7 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
             Privacy Notice
           </Link>
           .<span className="text-destructive"> *</span>
-          {errors.privacy && <span className="block text-xs text-destructive mt-1">{errors.privacy}</span>}
+          {errors.privacy && <span className="block text-xs text-destructive mt-1" role="alert">{errors.privacy}</span>}
         </span>
       </label>
       <label className="flex items-start gap-2.5 text-sm text-muted-foreground cursor-pointer">
@@ -295,7 +310,15 @@ export default function LeadForm({ source = 'website', defaultInterest = 'buy-se
         <span>Send me occasional product updates by email (optional, unsubscribe at any time).</span>
       </label>
 
-      <Turnstile ref={captcha} action="lead" onToken={setCaptchaToken} />
+      <Turnstile ref={captcha} action="lead" onToken={(t) => { setCaptchaToken(t); if (t) setCaptchaExpired(false); }} onExpired={() => setCaptchaExpired(true)} />
+      {CAPTCHA_ENABLED && !captchaToken && status !== 'sending' ? (
+        <p className="text-xs text-muted-foreground" role="status" data-testid="captcha-wait">
+          {captchaExpired ? 'The anti-bot check expired. ' : 'Waiting for the anti-bot check to finish. '}
+          {captchaExpired ? (
+            <button type="button" className="text-electric underline" onClick={() => { captcha.current?.reset(); setCaptchaExpired(false); }}>Run the check again</button>
+          ) : 'The submit button turns on when it is done.'}
+        </p>
+      ) : null}
 
       {status === 'error' && (
         <p className="text-sm text-destructive" role="alert">
