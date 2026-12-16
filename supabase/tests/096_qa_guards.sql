@@ -62,13 +62,14 @@ reset role;
 -- quotes: validity range and zero totals
 set local role authenticated;
 select pg_temp.as_user('a0000000-0000-0000-0000-0000000000a1');
-do $$ declare v_id uuid; begin
+do $$ declare v_id uuid; v_small uuid; begin
   select id into v_id from public.c2b_requests where company_id = '33333333-3333-3333-3333-333333333333' and asset = 'USDT' and amount = 100;
   perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, -1)$qa$, v_id), '22023');
   perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 0)$qa$, v_id), '22023');
   perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 1441)$qa$, v_id), '22023');
-  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 0.0000001, 0.5, 0, 30)$qa$, v_id), '22023');
   perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.2, 0, 30)$qa$, v_id), 'P0001');
+  select id into v_small from public.c2b_requests where company_id = '33333333-3333-3333-3333-333333333333' and amount = 0.001;
+  perform pg_temp.expect_error(format($qa$select public.c2b_admin_quote_request(%L, 1.0, 0.5, 0, 30)$qa$, v_small), '22023');
   perform public.c2b_admin_quote_request(v_id, 1.0, 0.5, 0, 30);
   if (select status from public.c2b_requests where id = v_id) <> 'quoted' then raise exception 'FAIL: valid quote'; end if;
 end $$;
