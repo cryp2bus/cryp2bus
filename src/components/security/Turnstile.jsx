@@ -24,7 +24,7 @@ function loadScript() {
   return scriptPromise;
 }
 
-const Turnstile = forwardRef(function Turnstile({ onToken, action = 'form' }, ref) {
+const Turnstile = forwardRef(function Turnstile({ onToken, onExpired, action = 'form' }, ref) {
   const box = useRef(null);
   const widgetId = useRef(null);
   const [failed, setFailed] = useState(false);
@@ -46,7 +46,7 @@ const Turnstile = forwardRef(function Turnstile({ onToken, action = 'form' }, re
           sitekey: TURNSTILE_SITE_KEY,
           action,
           callback: (token) => onToken?.(token),
-          'expired-callback': () => onToken?.(''),
+          'expired-callback': () => { onToken?.(''); onExpired?.(); },
           'error-callback': () => { onToken?.(''); setFailed(true); },
         });
       })

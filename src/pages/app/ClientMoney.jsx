@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, FileText, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,9 @@ import { openSigned, useCompany, useRequests } from '@/pages/app/ClientPages';
 import { RatesCard } from '@/pages/app/TeamDeals';
 import {
   ASSETS, BENEFICIARY_STATUS, CSV_HEADER, FIAT, NETWORKS, REQUEST_KINDS, REQUEST_STATUS,
-  beneficiaryLine, canDo, crypto8, csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
+  beneficiaryLine, canDo, crypto8, csvRow, fiatAmount, priceFmt, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
 } from '@/lib/c2b/config';
+import { ASSET_DECIMALS, decimalPlaces, parseDecimal, walletMatchesAsset } from '@/lib/c2b/numbers';
 import { ALLOWED_MIME, INVOICE_BUCKET, MAX_FILE_BYTES, errorText, kickNotify, supabase, validIban } from '@/lib/c2b/supabase';
 import { useFeatureFlag } from '@/lib/c2b/marketplace';
 
@@ -169,7 +170,7 @@ function InvoicePicker({ company, value, onChange, ocrOn = false }) {
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>
           <Upload className="h-4 w-4" />{busy ? 'Uploading…' : value ? 'Replace file' : 'Attach invoice'}
         </Button>
-        {value ? <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><FileText className="h-3.5 w-3.5" /><span className="truncate">{value.name}</span></span> : null}
+        {value ? <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><FileText className="h-3.5 w-3.5" /><span className="truncate" data-testid="invoice-file-name">Attached: {value.name}</span></span> : null}
       </div>
       <p className="text-xs text-muted-foreground" data-testid="invoice-hint">{ocrOn
         ? 'Stored privately in the EU. After upload you can let us read the invoice and suggest the values; you confirm them before sending.'
@@ -191,6 +192,7 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
     if (error || !data?.extraction) {
       let message = '';
       try { message = (await response?.clone().json())?.error ?? ''; } catch { /* ignore */ }
+      if (message) message = errorText({ message }) + (/rate limit/i.test(message) ? ' The fields below still show the values of this file; you can fill them in manually.' : '');
       return setState({ busy: false, error: message || 'Could not read the invoice automatically. Fill in the details manually.', data: null, applied: false });
     }
     setState({ busy: false, error: '', data: data.extraction, applied: false });
@@ -223,6 +225,7 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
               ))}
             </dl>
           ) : <p className="mt-1 text-muted-foreground">{x.note || 'Nothing could be read. Fill in the details manually.'}</p>}
+          {x.warnings?.length ? <p className="mt-2 text-xs text-amber-600" role="alert" data-testid="invoice-ocr-warning">{x.warnings.join(' ')}</p> : null}
           {x.iban || x.wallet ? (
             <p className="mt-2 text-xs text-muted-foreground">
               {match ? `Matches your approved beneficiary: ${beneficiaryLine(match).slice(0, 80)}` : 'No approved beneficiary matches this IBAN / wallet. Add it under Wallets & accounts if needed.'}
@@ -247,29 +250,93 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
 function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   const [form, setForm] = useState(EMPTY_REQUEST);
   const [invoice, setInvoice] = useState(null);
+  // Recipient the attached invoice was prepared for (duplicate / mismatch hint).
+  const [invoiceFor, setInvoiceFor] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value, ...(key === 'kind' ? { beneficiary: '' } : {}) }));
+  const set = (key) => (e) => {
+    const value = e.target.value;
+    setError('');
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      if (key === 'kind') next.beneficiary = '';
+      // A wallet that cannot receive the new asset must not stay selected.
+      if ((key === 'asset' || key === 'kind') && next.beneficiary) {
+        const b = beneficiaries.find((x) => x.id === next.beneficiary);
+        if (b?.kind === 'wallet' && !walletMatchesAsset(next.asset, b.network)) next.beneficiary = '';
+      }
+      return next;
+    });
+  };
   const kind = REQUEST_KINDS[form.kind];
-  const options = beneficiaries.filter((b) => b.status === 'approved' && kind.kinds.includes(b.kind));
+  const usesWallet = (b) => b.kind === 'wallet';
+  const options = beneficiaries.filter((b) => b.status === 'approved' && kind.kinds.includes(b.kind)
+    && (!usesWallet(b) || walletMatchesAsset(form.asset, b.network)));
+  const hiddenWallets = beneficiaries.filter((b) => b.status === 'approved' && kind.kinds.includes(b.kind)
+    && usesWallet(b) && !walletMatchesAsset(form.asset, b.network)).length;
   const selected = options.find((b) => b.id === form.beneficiary);
+  // Draft of this tab survives a page reload (sessionStorage); cleared after sending or closing the form.
+  const draftKey = `c2b_request_draft_${company.id}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const d = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+      if (d?.form) {
+        setForm({ ...EMPTY_REQUEST, ...d.form });
+        if (d.invoice?.path) setInvoice(d.invoice);
+        if (d.invoiceFor) setInvoiceFor(d.invoiceFor);
+        setDraftRestored(true);
+      }
+    } catch { /* ignore */ }
+  }, []);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const skipSave = useRef(true);
+  useEffect(() => {
+    if (skipSave.current) { skipSave.current = false; return; }
+    try {
+      const empty = !form.amount && !form.note && !form.beneficiary && !invoice && !form.invoice_number;
+      if (empty) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify({ form, invoice, invoiceFor }));
+    } catch { /* ignore */ }
+  }, [form, invoice, draftKey]);
+  const clearDraft = () => { try { sessionStorage.removeItem(draftKey); } catch { /* ignore */ } };
+  // Duplicate invoice hint: same file name or same invoice number already used by this company.
+  const previous = useLoad(async () => must(await supabase.from('c2b_requests').select('ref,status,invoice_name,invoice_number,invoice_date').eq('kind', 'payment').not('invoice_path', 'is', null).order('created_at', { ascending: false }).limit(500)), []);
+  const duplicate = form.kind === 'payment' && invoice ? (previous.data ?? []).find((x) => x.status !== 'cancelled' && x.status !== 'rejected'
+    && ((form.invoice_number.trim() && x.invoice_number && x.invoice_number.trim().toLowerCase() === form.invoice_number.trim().toLowerCase())
+      || (!form.invoice_number.trim() && x.invoice_name && x.invoice_name === invoice.name))) : null;
   const bankPayout = form.kind === 'payment' && selected?.kind === 'iban';
   const ocrOn = useFeatureFlag('invoice_ocr');
   const applyOcr = (x, match) => setForm((f) => ({
     ...f,
-    amount: x.amount ? String(x.amount) : f.amount,
+    // The suggestion belongs to the attached file: a value the reader did not find is cleared, not kept from a previous invoice.
+    amount: x.amount ? String(x.amount) : '',
     amount_unit: x.amount ? 'fiat' : f.amount_unit,
     fiat: x.currency && FIAT.includes(x.currency) ? x.currency : f.fiat,
-    invoice_number: x.invoiceNumber || f.invoice_number,
-    invoice_date: x.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(x.invoiceDate) ? x.invoiceDate : f.invoice_date,
+    invoice_number: x.invoiceNumber || '',
+    invoice_date: x.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(x.invoiceDate) ? x.invoiceDate : '',
     beneficiary: match ? match.id : f.beneficiary,
   }));
+  const applyAndRemember = (x, match) => { applyOcr(x, match); setInvoiceFor(match ? match.id : form.beneficiary || ''); };
+  const replaceInvoice = (next) => {
+    // A different file: values read from or typed for the previous file no longer apply.
+    if (invoice && next?.path !== invoice.path) setForm((f) => ({ ...f, amount: '', invoice_number: '', invoice_date: '' }));
+    setInvoice(next);
+    setInvoiceFor(form.beneficiary || '');
+  };
   const submit = async (event) => {
     event.preventDefault();
     setError('');
-    const amount = Number(String(form.amount).replace(',', '.'));
-    if (!(amount > 0)) return setError('Enter an amount greater than zero.');
+    const amount = parseDecimal(form.amount);
+    if (!Number.isFinite(amount) || !(amount > 0)) return setError('Enter an amount greater than zero (use digits, with a dot or comma for decimals).');
+    const maxDec = (bankPayout ? 'fiat' : form.amount_unit) === 'asset' ? (ASSET_DECIMALS[form.asset] ?? 8) : 8;
+    if (decimalPlaces(amount) > maxDec) {
+      return setError(`Use at most ${maxDec} decimal place${maxDec === 1 ? '' : 's'} for ${(bankPayout ? 'fiat' : form.amount_unit) === 'asset' ? form.asset : form.fiat}.`);
+    }
     if (!form.beneficiary) return setError(`Choose the ${kind.destination.toLowerCase()}.`);
+    if (selected?.kind === 'wallet' && !walletMatchesAsset(form.asset, selected.network)) return setError(`The selected wallet is on ${selected.network}, which cannot receive ${form.asset}. Choose another wallet.`);
     if (form.kind === 'payment' && !invoice) return setError('Attach the invoice.');
     setPending(true);
     const { error: err } = await supabase.rpc('c2b_create_request', {
@@ -278,12 +345,14 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
       p_invoice_number: form.kind === 'payment' ? form.invoice_number : '', p_invoice_date: form.kind === 'payment' && form.invoice_date ? form.invoice_date : null,
     });
     setPending(false);
-    if (err) return setError(errorText(err));
+    if (err) return setError(requestErrorText(err, form));
+    clearDraft();
     kickNotify();
     onCreated();
   };
   return (
-    <Card title="New request" action={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
+    <Card title="New request" action={<Button size="sm" variant="ghost" onClick={() => { clearDraft(); onClose(); }}>Close</Button>}>
+        {draftRestored ? <Notice tone="muted">Your draft from this browser tab was restored.{invoice ? ` Attached invoice: ${invoice.name}.` : ''}</Notice> : null}
       <form className="space-y-4" noValidate onSubmit={submit}>
         <FormError message={error} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -307,9 +376,12 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           <Field id="beneficiary" label={kind.destination} hint={options.length ? kind.destinationHint : undefined}>
             <SelectInput id="beneficiary" value={form.beneficiary} onChange={set('beneficiary')}>
               <option value="">{options.length ? 'Select…' : 'Nothing approved yet'}</option>
-              {options.map((b) => <option key={b.id} value={b.id}>{beneficiaryLine(b).slice(0, 70)}</option>)}
+              {options.map((b) => <option key={b.id} value={b.id}>{beneficiaryLine(b).slice(0, 60)}{b.kind === 'iban' ? (b.is_own ? ' · own account' : ' · supplier / third party') : ''}</option>)}
             </SelectInput>
-          </Field>
+            {hiddenWallets ? <p className="mt-1 text-xs text-muted-foreground">{hiddenWallets} approved wallet{hiddenWallets > 1 ? 's are' : ' is'} on a network that does not carry {form.asset} and {hiddenWallets > 1 ? 'are' : 'is'} not shown.</p> : null}
+            {form.kind === 'sell' && selected && !selected.is_own ? <p className="mt-1 text-xs text-amber-600" data-testid="third-party-payout">This account belongs to a supplier or another company, not to your company. Check that the payout should go there.</p> : null}
+            {selected?.kind === 'wallet' && !walletMatchesAsset(form.asset, selected.network) ? <p className="mt-1 text-xs text-destructive">This wallet is on {selected.network} and cannot receive {form.asset}.</p> : null}
+           </Field>
           {!options.length ? (
             <div className="sm:col-span-2"><Notice tone="amber">Add a {kind.kinds.includes('iban') && !kind.kinds.includes('wallet') ? 'bank account' : 'wallet'} under <Link className="underline" to="/app/beneficiaries">Wallets & accounts</Link> and wait for approval.</Notice></div>
           ) : null}
@@ -319,9 +391,15 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           {form.kind === 'payment' ? (
             <>
               <div className="sm:col-span-2">
-                <InvoicePicker company={company} value={invoice} onChange={setInvoice} ocrOn={ocrOn} />
-                {ocrOn && invoice ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyOcr} /> : null}
+                <InvoicePicker company={company} value={invoice} onChange={replaceInvoice} ocrOn={ocrOn} />
+                {ocrOn && invoice ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyAndRemember} /> : null}
               </div>
+              {invoice && invoiceFor && form.beneficiary && invoiceFor !== form.beneficiary ? (
+                <div className="sm:col-span-2"><Notice tone="amber"><span data-testid="invoice-recipient-changed">The recipient was changed after this invoice was attached. Check that {invoice.name} belongs to the recipient selected now.</span></Notice></div>
+              ) : null}
+              {duplicate ? (
+                <div className="sm:col-span-2"><Notice tone="amber"><span data-testid="invoice-duplicate">Possible duplicate: request {duplicate.ref} already uses {duplicate.invoice_number && form.invoice_number.trim() ? `invoice number ${duplicate.invoice_number}` : 'a file with this name'}. Check before sending.</span></Notice></div>
+              ) : null}
               <Field id="invoice_number" label="Invoice number"><TextInput id="invoice_number" value={form.invoice_number} onChange={set('invoice_number')} /></Field>
               <Field id="invoice_date" label="Invoice date"><TextInput id="invoice_date" type="date" value={form.invoice_date} onChange={set('invoice_date')} /></Field>
             </>
@@ -340,13 +418,36 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   );
 }
 
-function QuoteCard({ r, onDone, trade }) {
+/** Re-render every few seconds and when the tab becomes visible, so countdowns and expiry stay current. */
+function useNow(ms = 5000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    const onVis = () => setNow(Date.now());
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', onVis); };
+  }, [ms]);
+  return now;
+}
+
+function QuoteCard({ r, onDone, trade, roleKnown = true }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const expired = new Date(r.quote_valid_until) < new Date();
+  const now = useNow();
+  const expired = new Date(r.quote_valid_until).getTime() < now;
   const act = async (fn, text) => {
     if (!window.confirm(text)) return;
     setPending(true);
+    if (fn === 'c2b_accept_quote') {
+      // Another tab may have cancelled or declined the quote: check the current state before accepting.
+      const { data: cur } = await supabase.from('c2b_requests').select('status,quote_valid_until').eq('id', r.id).maybeSingle();
+      if (cur && cur.status !== 'quoted') {
+        setPending(false);
+        onDone();
+        return setError(`This quote can no longer be accepted (current status: ${REQUEST_STATUS[cur.status]?.label ?? cur.status}).`);
+      }
+    }
     const { error: err } = await supabase.rpc(fn, { p_request: r.id });
     setPending(false);
     if (err) return setError(errorText(err));
@@ -363,14 +464,14 @@ function QuoteCard({ r, onDone, trade }) {
         <Badge meta={expired ? { label: 'Expired', tone: 'muted' } : REQUEST_STATUS.quoted} />
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div><dt className="text-xs text-muted-foreground">Price per {r.asset}</dt><dd>{Number(r.quote_price).toLocaleString('en-GB', { maximumFractionDigits: 6 })} {r.fiat}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Price per {r.asset}</dt><dd>{priceFmt(r.quote_price)} {r.fiat}</dd></div>
         {quoteLines(r, { asset: r.quote_asset_amount, fiat: r.quote_fiat_amount, fee: r.quote_fee_amount, total: r.quote_total_fiat }).map(([label, value, strong]) => (
           <div key={label}><dt className="text-xs text-muted-foreground">{label}{label === 'Fee' ? ` (${Number(r.quote_fee_pct)}%)` : ''}</dt><dd className={strong ? 'font-semibold' : ''}>{value}</dd></div>
         ))}
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">To: {r.beneficiary} · <span className="break-all">{r.destination}</span>. Spread of {Number(r.quote_spread_pct)}% is included in the price.</p>
-      <FormError message={error} />
-      {!trade ? <p className="mt-4 text-sm text-muted-foreground">A company admin or trader can accept or decline the quote.</p> : (
+      <div className="mt-3"><FormError message={error} /></div>
+      {!roleKnown ? null : !trade ? <p className="mt-4 text-sm text-muted-foreground">A company admin or trader can accept or decline the quote.</p> : (
       <div className="mt-4 flex flex-wrap gap-2">
         {!expired ? <Button disabled={pending} onClick={() => act('c2b_accept_quote', `Accept the quote for ${r.ref}: ${money(r.quote_total_fiat, r.fiat)}?`)}>Accept quote</Button> : <p className="text-sm text-muted-foreground">We will send a new quote.</p>}
         <Button variant="outline" disabled={pending} onClick={() => act('c2b_cancel_request', `Cancel request ${r.ref}?`)}>Decline and cancel</Button>
@@ -387,7 +488,18 @@ export function ClientRequests() {
   const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('new') === '1');
   const company = c.data?.company;
   const approved = company?.status === 'approved';
-  const trade = canDo(c.data?.role, 'trade');
+  const roleKnown = !c.loading && Boolean(c.data);
+  const trade = roleKnown && canDo(c.data?.role, 'trade');
+  // Keep the list current when the same company acts in another tab or the quote expires.
+  const reloadRef = useRef(r.reload);
+  reloadRef.current = r.reload;
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') reloadRef.current(); };
+    const t = setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
+  }, []);
   const quotes = (r.data ?? []).filter((x) => x.status === 'quoted');
   const others = (r.data ?? []).filter((x) => x.status !== 'quoted');
   const cancel = async (req) => {
@@ -404,7 +516,7 @@ export function ClientRequests() {
       />
       {!c.loading ? <NotApproved company={company} /> : null}
       {open && approved ? <NewRequest company={company} beneficiaries={ben.data ?? []} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); r.reload(); }} /> : null}
-      {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} onDone={r.reload} />)}
+      {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} roleKnown={roleKnown} onDone={r.reload} />)}
       {approved ? <RatesCard /> : null}
       <Card title="Latest requests" action={<Button asChild size="sm" variant="ghost"><Link to="/app/history">Full history</Link></Button>}>
         {r.loading && !r.data ? <Loading /> : !others.length ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (
@@ -462,9 +574,9 @@ export function HistoryTable({ rows, showCompany }) {
               {showCompany ? <td className="px-3 py-2 text-xs">{r.c2b_companies?.legal_name}</td> : null}
               <td className="px-3 py-2">{REQUEST_KINDS[r.kind].label}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_asset_amount ? crypto8(r.quote_asset_amount, r.asset) : r.amount_unit === 'asset' ? crypto8(r.amount, r.asset) : '—'}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_total_fiat ? money(r.quote_total_fiat, r.fiat) : r.amount_unit === 'fiat' ? money(r.amount, r.fiat) : '—'}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_total_fiat ? money(r.quote_total_fiat, r.fiat) : r.amount_unit === 'fiat' ? fiatAmount(r.amount, r.fiat) : '—'}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_fee_amount ? money(r.quote_fee_amount, r.fiat) : '—'}</td>
-              <td className="px-3 py-2"><Badge meta={REQUEST_STATUS[r.status]} /></td>
+              <td className="px-3 py-2"><Badge meta={quoteExpired(r) ? { label: 'Expired', tone: 'muted' } : REQUEST_STATUS[r.status]} /></td>
             </tr>
           ))}
         </tbody>
@@ -473,46 +585,102 @@ export function HistoryTable({ rows, showCompany }) {
   );
 }
 
-export function useHistoryFilter() {
-  const [status, setStatus] = useState('all');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+const localTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time'; } catch { return 'local time'; } };
+/** Local-day boundaries (the dates shown in the table are local time, so the filter uses local days too). */
+const dayStart = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, 0, 0, 0, 0).toISOString(); };
+const dayEnd = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, 23, 59, 59, 999).toISOString(); };
+export const quoteExpired = (r, now = Date.now()) => r.status === 'quoted' && r.quote_valid_until && new Date(r.quote_valid_until).getTime() < now;
+
+export function useHistoryFilter({ syncUrl = false } = {}) {
+  const params = syncUrl ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const [status, setStatus] = useState(params.get('status') || 'all');
+  const [from, setFrom] = useState(params.get('from') || '');
+  const [to, setTo] = useState(params.get('to') || '');
+  useEffect(() => {
+    if (!syncUrl) return;
+    const u = new URL(window.location.href);
+    const put = (k, v, def) => { if (v && v !== def) u.searchParams.set(k, v); else u.searchParams.delete(k); };
+    put('status', status, 'all'); put('from', from, ''); put('to', to, '');
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
+  }, [status, from, to, syncUrl]);
+  const invalidRange = Boolean(from && to && from > to);
   const apply = (q) => {
     let x = q;
-    if (status !== 'all') x = x.eq('status', status);
-    if (from) x = x.gte('created_at', `${from}T00:00:00Z`);
-    if (to) x = x.lte('created_at', `${to}T23:59:59Z`);
+    const nowIso = new Date().toISOString();
+    if (status === 'expired') x = x.eq('status', 'quoted').lt('quote_valid_until', nowIso);
+    else if (status === 'quoted') x = x.eq('status', 'quoted').gte('quote_valid_until', nowIso);
+    else if (status !== 'all') x = x.eq('status', status);
+    if (from) x = x.gte('created_at', dayStart(from));
+    if (to) x = x.lte('created_at', dayEnd(to));
     return x;
   };
   const controls = (
-    <div className="flex flex-wrap items-end gap-3">
-      <Field id="h-status" label="Status">
-        <SelectInput id="h-status" className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All</option>{Object.entries(REQUEST_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </SelectInput>
-      </Field>
-      <Field id="h-from" label="From"><TextInput id="h-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-      <Field id="h-to" label="To"><TextInput id="h-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field id="h-status" label="Status">
+          <SelectInput id="h-status" className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="all">All</option>{Object.entries(REQUEST_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            <option value="expired">Expired quote</option>
+          </SelectInput>
+        </Field>
+        <Field id="h-from" label="From (local date)"><TextInput id="h-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="h-to" label="To (local date)"><TextInput id="h-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <p className="text-xs text-muted-foreground">Dates are calendar days in your time zone ({localTz()}), the same time shown in the Date column.</p>
+      {invalidRange ? <p className="text-xs text-destructive" role="alert" data-testid="history-range-error">The start date is after the end date. Swap the dates to see results.</p> : null}
     </div>
   );
-  return { key: `${status}|${from}|${to}`, apply, controls };
+  return { key: `${status}|${from}|${to}`, apply, controls, invalidRange };
+}
+
+/** Loads the rows for the current filter and remembers which filter the loaded rows belong to. */
+export function useHistoryRows(filter, select, limit) {
+  const [state, setState] = useState({ data: null, error: null, loading: true, key: null });
+  const key = filter.key;
+  const invalid = filter.invalidRange;
+  useEffect(() => {
+    let active = true;
+    if (invalid) { setState({ data: [], error: null, loading: false, key }); return undefined; }
+    setState((s) => ({ ...s, loading: true }));
+    Promise.resolve()
+      .then(async () => must(await filter.apply(supabase.from('c2b_requests').select(select).order('created_at', { ascending: false })).limit(limit)))
+      .then(
+        (data) => active && setState({ data, error: null, loading: false, key }),
+        (error) => active && setState({ data: null, error, loading: false, key }),
+      );
+    return () => { active = false; };
+
+  }, [key, invalid]);
+  const fresh = state.key === key && !state.loading;
+  return { ...state, fresh };
 }
 
 export function ClientHistory() {
-  const filter = useHistoryFilter();
-  const list = useLoad(async () => must(await filter.apply(supabase.from('c2b_requests').select('*').order('created_at', { ascending: false })).limit(1000)), [filter.key]);
-  const exportCsv = () => downloadCsv(`cryp2bus-operations-${new Date().toISOString().slice(0, 10)}.csv`, CSV_HEADER, (list.data ?? []).map((r) => csvRow(r)));
+  const filter = useHistoryFilter({ syncUrl: true });
+  const list = useHistoryRows(filter, '*', 1000);
+  const canExport = list.fresh && Boolean(list.data?.length);
+  const exportCsv = () => { if (canExport) downloadCsv(`cryp2bus-operations-${new Date().toISOString().slice(0, 10)}.csv`, CSV_HEADER, list.data.map((r) => csvRow(r))); };
   return (
     <>
       <PageHeading
         title="History"
         subtitle="All requests and executed operations of your company."
-        action={<Button variant="outline" disabled={!list.data?.length} onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>}
+        action={<Button variant="outline" disabled={!canExport} onClick={exportCsv} data-testid="history-export"><Download className="h-4 w-4" />Export CSV</Button>}
       />
       <Card>
         <div className="mb-4">{filter.controls}</div>
-        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} />}
+        {list.loading || !list.fresh ? (filter.invalidRange ? <HistoryTable rows={[]} /> : <Loading />) : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} />}
       </Card>
     </>
   );
+}
+
+/** Friendly text for database errors raised when a request is created. */
+function requestErrorText(err, form) {
+  const m = String(err?.message || err || '');
+  if (/numeric field overflow|more than .* decimals|invalid input syntax for type numeric/i.test(m)) {
+    return `The amount has too many decimal places for ${form.amount_unit === 'asset' ? form.asset : form.fiat}.`;
+  }
+  if (/violates check constraint .*amount/i.test(m)) return 'Enter an amount greater than zero.';
+  return errorText(err);
 }

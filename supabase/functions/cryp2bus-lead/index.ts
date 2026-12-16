@@ -217,7 +217,8 @@ Deno.serve(async (req) => {
   const requireContact = formId === "apply-v3";
 
   if (requireContact) {
-    if (!phoneOk(phone)) {
+    // Phone is optional when the visitor prefers to be contacted by email.
+    if (channel === "email" ? Boolean(phone) && !phoneOk(phone) : !phoneOk(phone)) {
       return new Response(JSON.stringify({ result: "error", error: "phone" }), { status: 400, headers });
     }
     if (!CHANNELS.has(channel)) {

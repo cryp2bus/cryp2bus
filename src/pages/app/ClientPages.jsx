@@ -48,6 +48,7 @@ function OnboardingProgress({ company, documents }) {
     return { beneficiaries, requests: count ?? 0 };
   }, [company?.id]);
   const status = company?.status ?? 'none';
+  if (extra.loading && !extra.data) return <Card title="Onboarding progress"><Loading /></Card>;
   const docsDone = REQUIRED_DOC_IDS.every((id) => documents.some((d) => d.doc_type === id));
   const bens = extra.data?.beneficiaries ?? [];
   const benApproved = bens.some((b) => b.status === 'approved');
@@ -295,6 +296,11 @@ export function ClientCompany() {
   const status = company?.status ?? 'none';
   const editable = (!company || role === 'admin') && ['none', 'draft', 'rejected'].includes(status);
   const missing = REQUIRED_DOC_IDS.filter((id) => !documents.some((d) => d.doc_type === id));
+  // After "changes needed" the client must change something (a document or the profile) before sending again.
+  const reviewedAt = company?.reviewed_at ? new Date(company.reviewed_at).getTime() : 0;
+  const changedSinceReview = status !== 'rejected' || !reviewedAt
+    || documents.some((d) => new Date(d.created_at).getTime() > reviewedAt)
+    || (company?.updated_at && new Date(company.updated_at).getTime() > reviewedAt + 1000);
 
   const submit = async () => {
     setSubmitError('');
@@ -350,7 +356,10 @@ export function ClientCompany() {
               ? `Still missing: ${missing.map((id) => KYB_DOCUMENTS.find((d) => d.id === id).label).join(', ')}.`
               : 'Everything is in place. After you submit, the profile is locked until our compliance team decides.'}
           </p>
-          <Button className="mt-4" disabled={submitting || missing.length > 0} onClick={submit}>{submitting ? 'Submitting…' : 'Submit for review'}</Button>
+          {status === 'rejected' && !changedSinceReview ? (
+            <p className="mt-2 text-sm text-amber-600" data-testid="resubmit-hint">Replace the document or update the details mentioned in the reviewer comment above, then submit again.</p>
+          ) : null}
+          <Button className="mt-4" disabled={submitting || missing.length > 0 || !changedSinceReview} onClick={submit}>{submitting ? 'Submitting…' : 'Submit for review'}</Button>
         </Card>
       ) : null}
       {company && role === 'admin' ? <DataCard company={company} /> : null}

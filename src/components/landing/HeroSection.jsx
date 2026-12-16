@@ -31,7 +31,7 @@ export default function HeroSection() {
             <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
               <Button
                 size="lg"
-                className="w-full sm:w-auto bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
+                className="w-full sm:w-auto max-w-full whitespace-normal bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
                 onClick={() =>
                   openLeadModal({ source: 'hero-apply' })
                 }
@@ -39,7 +39,7 @@ export default function HeroSection() {
                 Apply for our services now
               </Button>
               <Link to="/how-it-works" className="w-full sm:w-auto">
-                <Button size="lg" variant="outline" className="w-full">
+                <Button size="lg" variant="outline" className="w-full max-w-full whitespace-normal">
                   How It Works
                 </Button>
               </Link>

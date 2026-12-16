@@ -9,10 +9,11 @@ import { openSigned } from '@/pages/app/ClientPages';
 import { AdminCompanyTeam, MarketHint } from '@/pages/app/TeamDeals';
 import {
   ADMIN_REQUEST_STATUS, BENEFICIARY_STATUS, COMPANY_STATUS, CSV_HEADER, KYB_DOCUMENTS, REQUEST_KINDS,
-  csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, adminLabel, quoteLines, quoteMode, quoteNumbers,
+  csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, priceFmt, adminLabel, quoteLines, quoteMode, quoteNumbers,
 } from '@/lib/c2b/config';
+import { parseDecimal } from '@/lib/c2b/numbers';
 import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
-import { HistoryTable, useHistoryFilter } from '@/pages/app/ClientMoney';
+import { HistoryTable, useHistoryFilter, useHistoryRows } from '@/pages/app/ClientMoney';
 import { KybProviderCard, ScreeningPanel } from '@/components/app/CompliancePanels';
 import { Download } from 'lucide-react';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
@@ -284,12 +285,12 @@ function QuoteForm({ request, fees, onDone }) {
   const [valid, setValid] = useState(String(fees?.quote_validity_minutes ?? 30));
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const num = (v) => Number(String(v).replace(',', '.'));
+  const num = (v) => parseDecimal(v);
   const preview = quoteNumbers({ kind: quoteMode(request), amount: Number(request.amount), unit: request.amount_unit, rate: num(rate), feePct: num(fee), spreadPct: num(spread) });
   const submit = async () => {
     setError('');
-    if (!(num(rate) > 0)) return setError(`Enter the ${request.fiat} rate for 1 ${request.asset}.`);
-    if (num(fee) < Number(fees?.min_fee_pct ?? 0.5)) return setError(`The fee cannot be below ${Number(fees?.min_fee_pct ?? 0.5)}%.`);
+    const problem = quoteProblem();
+    if (problem) return setError(problem);
     if (!window.confirm(`Send the quote for ${request.ref}: total ${money(preview.total, request.fiat)}?`)) return;
     setPending(true);
     const { error: err } = await supabase.rpc('c2b_admin_quote_request', { p_request: request.id, p_rate: num(rate), p_fee_pct: num(fee), p_spread_pct: num(spread), p_valid_minutes: Math.round(num(valid)) });
@@ -298,6 +299,21 @@ function QuoteForm({ request, fees, onDone }) {
     kickNotify();
     onDone();
   };
+  const minFee = Number(fees?.min_fee_pct ?? 0.5);
+  const quoteProblem = () => {
+    if (!Number.isFinite(num(rate)) || !(num(rate) > 0)) return `Enter the ${request.fiat} rate for 1 ${request.asset}.`;
+    if (!Number.isFinite(num(fee))) return 'Enter the fee in percent.';
+    if (num(fee) < minFee) return `The fee cannot be below ${minFee}%.`;
+    if (num(fee) > 10) return 'The fee cannot be above 10%.';
+    if (!Number.isFinite(num(spread)) || num(spread) < 0 || num(spread) > 10) return 'The spread must be between 0 and 10%.';
+    if (!/^\d+$/.test(String(valid).trim())) return 'Enter the validity as a whole number of minutes.';
+    const v = Number(valid);
+    if (v < 1 || v > 1440) return 'The validity must be between 1 and 1440 minutes.';
+    if (!preview) return 'Check the rate, fee and spread.';
+    if (!(preview.total > 0) || !(preview.fiat > 0) || !(preview.asset > 0)) return 'The quote total rounds to 0.00. Use a realistic rate or amount.';
+    return '';
+  };
+  const liveProblem = (rate !== '' || fee !== '') ? quoteProblem() : '';
   return (
     <div className="space-y-3 rounded-lg border border-border p-3">
       <FormError message={error} />
@@ -310,15 +326,18 @@ function QuoteForm({ request, fees, onDone }) {
       <MarketHint asset={request.asset} fiat={request.fiat} onUse={setRate} />
       {preview ? (
         <p className="text-xs text-muted-foreground">
-          Client price {preview.price.toLocaleString('en-GB', { maximumFractionDigits: 6 })} {request.fiat}
+          Client price {priceFmt(preview.price)} {request.fiat}
           {quoteLines(request, preview).map(([label, value, strong]) => (
             <span key={label} className={strong ? 'font-semibold text-foreground' : ''}> · {adminLabel(label)} {value}</span>
           ))}
         </p>
       ) : null}
-      {staffCan(roles, ['ops', 'admin'])
-        ? <Button size="sm" disabled={pending || !preview} onClick={submit}>{pending ? 'Sending…' : 'Send quote to client'}</Button>
-        : <p className={ROLE_HINT}>Sending a quote needs the ops or admin role.</p>}
+      {staffCan(roles, ['ops', 'admin']) ? (
+        <>
+          <Button size="sm" disabled={pending || Boolean(liveProblem)} onClick={submit}>{pending ? 'Sending…' : 'Send quote to client'}</Button>
+          {liveProblem ? <p className="mt-1 text-xs text-destructive" data-testid="quote-problem">{liveProblem}</p> : null}
+        </>
+      ) : <p className={ROLE_HINT}>Sending a quote needs the ops or admin role.</p>}
     </div>
   );
 }
@@ -327,6 +346,10 @@ function RequestActions({ request, me, adminEmails, fees, onDone }) {
   const roles = useStaffRoles();
   const canMake = staffCan(roles, ['ops', 'admin']);
   const canCheck = staffCan(roles, ['compliance', 'admin']);
+  const dispute = useLoad(async () => (['accepted', 'awaiting_confirmation'].includes(request.status)
+    ? must(await supabase.from('c2b_disputes').select('id,status').eq('request_id', request.id).in('status', ['open', 'resolution_proposed']))
+    : []), [request.id, request.status]);
+  const disputed = Boolean(dispute.data?.length);
   const [tx, setTx] = useState('');
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
@@ -398,10 +421,13 @@ function RequestActions({ request, me, adminEmails, fees, onDone }) {
             </div>
           </div>
         ) : (
+          <div className="space-y-2">
+            {disputed ? <Notice tone="amber"><span data-testid="dispute-hold">A dispute is open for this request. Execution is on hold until the dispute is resolved.</span></Notice> : null}
           <div className="flex flex-wrap gap-2">
-            {canMake ? <Button size="sm" onClick={() => setMode('execute')}>I executed the transfer</Button>
-              : <p className={ROLE_HINT}>Recording the execution (maker) needs the ops or admin role.</p>}
+            {!canMake ? <p className={ROLE_HINT}>Recording the execution (maker) needs the ops or admin role.</p>
+              : !disputed ? <Button size="sm" onClick={() => setMode('execute')}>I executed the transfer</Button> : null}
             <Button size="sm" variant="outline" onClick={() => setMode('reject')}>Reject</Button>
+          </div>
           </div>
         )}
       </div>
@@ -427,7 +453,9 @@ function RequestActions({ request, me, adminEmails, fees, onDone }) {
             </div>
           </div>
         ) : (
-          !canCheck ? <p className={ROLE_HINT}>Confirmation (checker) needs the compliance or admin role.</p> : (
+          disputed ? <Notice tone="amber"><span data-testid="dispute-hold">A dispute is open for this request. Confirmation is on hold until the dispute is resolved. You can still send the execution back.</span>
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => setMode('return')}>Something is wrong</Button></Notice>
+          : !canCheck ? <p className={ROLE_HINT}>Confirmation (checker) needs the compliance or admin role.</p> : (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={pending} onClick={() => call('c2b_admin_confirm_execution', { p_request: request.id, p_approve: true }, `Confirm that ${request.ref} was executed with reference ${request.tx_reference}?`)}>
               Confirm executed
@@ -764,16 +792,17 @@ export function AdminFees() {
 
 export function AdminHistory() {
   const filter = useHistoryFilter();
-  const list = useLoad(async () => must(await filter.apply(supabase.from('c2b_requests').select('*, c2b_companies(legal_name)').order('created_at', { ascending: false })).limit(2000)), [filter.key]);
-  const exportCsv = () => downloadCsv(`cryp2bus-all-operations-${new Date().toISOString().slice(0, 10)}.csv`, [...CSV_HEADER, 'Company'],
-    (list.data ?? []).map((r) => csvRow(r, r.c2b_companies?.legal_name ?? '')));
+  const list = useHistoryRows(filter, '*, c2b_companies(legal_name)', 2000);
+  const canExport = list.fresh && Boolean(list.data?.length);
+  const exportCsv = () => { if (canExport) downloadCsv(`cryp2bus-all-operations-${new Date().toISOString().slice(0, 10)}.csv`, [...CSV_HEADER, 'Company'],
+    list.data.map((r) => csvRow(r, r.c2b_companies?.legal_name ?? ''))); };
   return (
     <>
       <PageHeading title="Operations history" subtitle="All companies. Export for accounting and reconciliation."
-        action={<Button variant="outline" disabled={!list.data?.length} onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>} />
+        action={<Button variant="outline" disabled={!canExport} onClick={exportCsv}>Export CSV</Button>} />
       <Card>
         <div className="mb-4">{filter.controls}</div>
-        {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} showCompany />}
+        {list.loading || !list.fresh ? (filter.invalidRange ? <HistoryTable rows={[]} showCompany /> : <Loading />) : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} showCompany />}
       </Card>
     </>
   );

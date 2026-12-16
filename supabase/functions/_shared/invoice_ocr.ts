@@ -18,6 +18,7 @@ export interface InvoiceExtraction {
   wallet: string | null;
   confidence: "high" | "medium" | "low" | "none";
   note: string;
+  warnings?: string[]; // e.g. the document lists more than one total / currency
 }
 
 export interface InvoiceOcrProvider {
@@ -91,7 +92,9 @@ function isoDate(raw: string): string | null {
 }
 
 const DATE_RE = String.raw`(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?,?\s+\d{4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`;
-const AMOUNT_RE = String.raw`(\d{1,3}(?:[ ,.'\u00a0]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)`;
+// Grouped form needs at least one thousands group; otherwise the plain form reads the whole number
+// ("1234,56" used to match only "123").
+const AMOUNT_RE = String.raw`(\d{1,3}(?:[ ,.'\u00a0]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)`;
 const CUR_RE = String.raw`(EUR|USD|GBP|CHF|€|\$|£|euros?)`;
 
 /** Heuristics over plain invoice text. Shared by the mock (PDF text layer) and usable for vendor fallbacks. */
@@ -147,18 +150,75 @@ export function parseInvoiceText(text: string): Omit<InvoiceExtraction, "provide
     if (c) out.currency = CURRENCY_WORDS[c[0].toLowerCase()] ?? c[0].toUpperCase();
   }
 
+  // Several different totals or currencies (e.g. "Total: EUR 10.00" and "Alternative total: USD 11.85"):
+  // do not silently pick one; leave the amount empty and tell the client to enter it.
+  const warnings: string[] = [];
+  const totals = new Map<string, string>();
+  const totalRe = new RegExp(String.raw`\b(?:[a-z]+\s+)?total\b[^\d\n€$£A-Za-z]{0,20}` + CUR_RE + String.raw`?\s*` + AMOUNT_RE + String.raw`\s*` + CUR_RE + "?", "gi");
+  for (const m of flat.matchAll(totalRe)) {
+    const amt = normaliseAmount(m[2]);
+    if (!amt) continue;
+    const cur = m[3] ?? m[1];
+    const code = cur ? (CURRENCY_WORDS[cur.toLowerCase()] ?? cur.toUpperCase()) : "";
+    totals.set(`${Number(amt)}|${code}`, code);
+  }
+  const amounts = new Set([...totals.keys()].map((k) => k.split("|")[0]));
+  const codes = new Set([...totals.values()].filter(Boolean));
+  if (amounts.size > 1 || codes.size > 1) {
+    const shown = [...totals.entries()].map(([k, c]) => `${k.split("|")[0]}${c ? " " + c : ""}`);
+    warnings.push(`The invoice lists more than one total (${shown.join("; ")}). Enter the amount and currency to pay manually.`);
+    out.amount = null;
+  }
+
   // supplier / beneficiary: labelled, else the first substantial line that is not a heading
   const sup = flat.match(/(?:^|\n)\s*(?:from|supplier|vendor|beneficiary|seller|payee|account\s*holder|issued\s*by)\s*[:#]\s*([^\n]{2,120})/i);
   if (sup) out.beneficiary = sup[1].trim();
 
   const found = [out.amount, out.invoiceNumber, out.iban ?? out.wallet].filter(Boolean).length;
   out.confidence = found >= 3 ? "high" : found === 2 ? "medium" : found === 1 ? "low" : "none";
-  return out;
+  return warnings.length ? { ...out, warnings } : out;
 }
 
 // ---------------------------------------------------------------------------------------------
 // PDF text layer (digital PDFs only). Inflates FlateDecode streams with the platform DecompressionStream.
 // ---------------------------------------------------------------------------------------------
+function ascii85Decode(bytes: Uint8Array): Uint8Array | null {
+  let s = new TextDecoder("latin1").decode(bytes).replace(/\s/g, "");
+  if (s.startsWith("<~")) s = s.slice(2);
+  const end = s.indexOf("~>");
+  if (end >= 0) s = s.slice(0, end);
+  const out: number[] = [];
+  let group: number[] = [];
+  const flush = (n: number) => {
+    let v = 0;
+    for (let i = 0; i < 5; i++) v = v * 85 + (i < group.length ? group[i] : 84);
+    const b = [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    for (let i = 0; i < n; i++) out.push(b[i]);
+    group = [];
+  };
+  for (const ch of s) {
+    if (ch === "z" && group.length === 0) { out.push(0, 0, 0, 0); continue; }
+    const c = ch.charCodeAt(0) - 33;
+    if (c < 0 || c > 84) return null;
+    group.push(c);
+    if (group.length === 5) flush(4);
+  }
+  if (group.length === 1) return null;
+  if (group.length > 1) flush(group.length - 1);
+  return new Uint8Array(out);
+}
+
+function asciiHexDecode(bytes: Uint8Array): Uint8Array | null {
+  let s = new TextDecoder("latin1").decode(bytes).replace(/\s/g, "");
+  const end = s.indexOf(">");
+  if (end >= 0) s = s.slice(0, end);
+  if (s.length % 2) s += "0";
+  if (!/^[0-9a-fA-F]*$/.test(s)) return null;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
 async function inflate(bytes: Uint8Array): Promise<Uint8Array | null> {
   for (const format of ["deflate", "deflate-raw"] as const) {
     try {
@@ -217,7 +277,16 @@ export async function pdfTextLayer(bytes: Uint8Array): Promise<string> {
     let chunk = bytes.subarray(start, end);
     while (chunk.length && (chunk[chunk.length - 1] === 10 || chunk[chunk.length - 1] === 13)) chunk = chunk.subarray(0, chunk.length - 1);
     let data: Uint8Array | null = chunk;
-    if (/\/FlateDecode/.test(dict)) data = await inflate(data);
+    // Filters are applied in order; ReportLab and others write [/ASCII85Decode /FlateDecode].
+    const filterMatch = dict.match(/\/Filter\s*(\[([^\]]*)\]|\/[A-Za-z0-9]+)/);
+    const filters = filterMatch ? [...filterMatch[1].matchAll(/\/([A-Za-z0-9]+)/g)].map((x) => x[1]) : [];
+    for (const f of filters) {
+      if (!data) break;
+      if (f === "ASCII85Decode") data = ascii85Decode(data);
+      else if (f === "FlateDecode") data = await inflate(data);
+      else if (f === "ASCIIHexDecode") data = asciiHexDecode(data);
+      else { data = null; }
+    }
     if (!data) continue;
     const src = new TextDecoder("latin1").decode(data);
     if (/\bBT\b/.test(src) && /\bT[jJ]\b|'/.test(src)) text += textFromContentStream(src);

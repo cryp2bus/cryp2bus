@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextArea } from '@/components/demo/Fields';
 import { Badge, Card, FormError, Notice } from '@/components/app/AppChrome';
 import { openSigned } from '@/pages/app/ClientPages';
-import { crypto8, formatDate, money } from '@/lib/c2b/config';
+import { crypto8, formatDate, money, priceFmt } from '@/lib/c2b/config';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { CASE_OUTCOMES, CASE_STATUS, MP_BUCKET, MP_MAX_FILE, MP_MIME, TRADE_STATUS, safeFileName } from '@/lib/c2b/marketplace';
@@ -17,7 +17,7 @@ export function TradeSummary({ trade, extra = [] }) {
     <Card title={`${trade.ref} · ${crypto8(trade.amount, trade.asset)} for ${money(trade.fiat_total, trade.fiat)}`} action={<Badge meta={TRADE_STATUS[trade.status]} />}>
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3 text-sm">
         {[
-          ['Rate', `${Number(trade.rate).toLocaleString('en-GB')} ${trade.fiat}/${trade.asset}`],
+          ['Rate', `${priceFmt(trade.rate)} ${trade.fiat}/${trade.asset}`],
           ['Network', trade.network],
           ['Pay deadline', formatDate(trade.pay_deadline)],
           ['Seller fee', `${trade.seller_fee_rate}% · ${crypto8(trade.seller_fee, trade.asset)}`],

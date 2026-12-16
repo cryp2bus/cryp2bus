@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,8 @@ import { must, useLoad } from '@/components/app/AppAuth';
 import { useCompany } from '@/pages/app/ClientPages';
 import { useBeneficiaries } from '@/pages/app/ClientMoney';
 import { CasePanel, TradeChat, TradeSummary, TradeTimeline, loadTradeRoom } from '@/pages/app/MarketShared';
-import { FIAT, NETWORKS, canDo, crypto8, formatDate, money } from '@/lib/c2b/config';
+import { FIAT, NETWORKS, canDo, crypto8, formatDate, money, priceFmt } from '@/lib/c2b/config';
+import { networksFor, parseDecimal, roundHalfUp } from '@/lib/c2b/numbers';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { OFFER_STATUS, ORDER_STATUS, TRADE_STATUS, dueIn, useFeatureFlag } from '@/lib/c2b/marketplace';
 
@@ -57,20 +58,38 @@ function CreateOrder({ accounts, onDone }) {
   const [f, setF] = useState({ asset: 'USDT', network: 'Ethereum (ERC-20)', amount: '', fiat: 'EUR', rate: '', account: '', payHours: 24, validHours: 72, note: '' });
   const { error, pending, run } = useRpc(onDone);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [formError, setFormError] = useState('');
+  const networks = networksFor(f.asset, NETWORKS);
+  const amountN = parseDecimal(f.amount);
+  const rateN = parseDecimal(f.rate);
   const ibans = accounts.filter((a) => a.kind === 'iban' && a.status === 'approved');
   return (
     <Card title="Sell crypto">
-      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => {
+      <form className="grid gap-4 sm:grid-cols-2" noValidate onSubmit={(e) => {
         e.preventDefault();
-        run('mp_create_order', { p_asset: f.asset, p_network: f.network, p_amount: Number(f.amount), p_fiat: f.fiat, p_rate: Number(f.rate),
+        setFormError('');
+        if (!Number.isFinite(amountN) || !(amountN > 0)) return setFormError('Enter an amount greater than zero (digits, dot or comma for decimals).');
+        if (!Number.isFinite(rateN) || !(rateN > 0)) return setFormError('Enter a price greater than zero (digits, dot or comma for decimals).');
+        if (!networks.includes(f.network)) return setFormError(`Choose a network that carries ${f.asset}.`);
+        if (!f.account) return setFormError('Choose your bank account for the payment.');
+        run('mp_create_order', { p_asset: f.asset, p_network: f.network, p_amount: amountN, p_fiat: f.fiat, p_rate: rateN,
           p_payout_account: f.account, p_category: null, p_pay_window_hours: Number(f.payHours), p_valid_hours: Number(f.validHours), p_note: f.note });
       }}>
-        <div className="sm:col-span-2"><FormError message={error} /></div>
-        <Field id="o-asset" label="Crypto"><SelectInput id="o-asset" value={f.asset} onChange={set('asset')}>{CRYPTO.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
-        <Field id="o-network" label="Network"><SelectInput id="o-network" value={f.network} onChange={set('network')}>{NETWORKS.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
+        <div className="sm:col-span-2"><FormError message={formError || error} /></div>
+        <Field id="o-asset" label="Crypto"><SelectInput id="o-asset" value={f.asset} onChange={(e) => {
+          const asset = e.target.value;
+          const allowed = networksFor(asset, NETWORKS);
+          setF({ ...f, asset, network: allowed.includes(f.network) ? f.network : allowed[0] });
+        }}>{CRYPTO.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
+        <Field id="o-network" label="Network"><SelectInput id="o-network" value={f.network} onChange={set('network')}>{networks.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-amount" label="Amount"><TextInput id="o-amount" inputMode="decimal" required value={f.amount} onChange={set('amount')} /></Field>
         <Field id="o-fiat" label="Paid in"><SelectInput id="o-fiat" value={f.fiat} onChange={set('fiat')}>{FIAT.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-rate" label={`Price per ${f.asset} in ${f.fiat}`}><TextInput id="o-rate" inputMode="decimal" required value={f.rate} onChange={set('rate')} /></Field>
+        {amountN > 0 && rateN > 0 ? (
+          <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="order-preview">
+            {crypto8(amountN, f.asset)} × {priceFmt(rateN)} {f.fiat} = {money(roundHalfUp(amountN * rateN, 2), f.fiat)} before fees. Use a dot or a comma for decimals.
+          </p>
+        ) : null}
         <Field id="o-account" label="Your bank account for the payment">
           <SelectInput id="o-account" required value={f.account} onChange={set('account')}>
             <option value="">Choose…</option>
@@ -124,6 +143,18 @@ function Board({ company }) {
   const [offering, setOffering] = useState(null);
   const trade = canDo(company.role, 'trade');
   const board = useLoad(async () => must(await supabase.from('mp_orders').select('*').eq('status', 'published').order('created_at', { ascending: false }).limit(100)));
+  // Orders past their expiry are hidden even before the expiry job marks them, and the Buy form is not offered for them.
+  const [now, setNow] = useState(() => Date.now());
+  const reloadBoard = board.reload;
+  useEffect(() => {
+    const t = setInterval(() => { setNow(Date.now()); if (document.visibilityState === 'visible') reloadBoard(); }, 30000);
+    return () => clearInterval(t);
+  }, []);
+  const openOrders = (board.data ?? []).filter((o) => new Date(o.expires_at).getTime() > now);
+  const openOffer = (o) => {
+    if (new Date(o.expires_at).getTime() <= Date.now()) { setOffering(null); setNow(Date.now()); board.reload(); return; }
+    setOffering(offering === o.id ? null : o.id);
+  };
   return (
     <div className="space-y-6">
       <PageHeading title="Marketplace" subtitle="Buy and sell crypto with other approved companies. Cryp2bus holds the crypto leg and checks every step."
@@ -131,21 +162,21 @@ function Board({ company }) {
       <MarketNav />
       <Notice tone="muted">{BETA}</Notice>
       {creating ? <CreateOrder accounts={accounts.data ?? []} onDone={() => { setCreating(false); board.reload(); }} /> : null}
-      {board.loading && !board.data ? <Loading /> : board.error ? <FormError message={errorText(board.error)} /> : !board.data.length ? (
+      {board.loading && !board.data ? <Loading /> : board.error ? <FormError message={errorText(board.error)} /> : !openOrders.length ? (
         <Card><p className="text-sm text-muted-foreground">No open orders right now.</p></Card>
       ) : (
         <div className="space-y-3">
-          {board.data.map((o) => {
+          {openOrders.map((o) => {
             const own = o.seller_company_id === company.company.id;
             return (
               <Card key={o.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2" data-testid="order">
                   <div>
-                    <p className="font-medium">{o.ref} · Sell {crypto8(o.amount, o.asset)} · {Number(o.rate).toLocaleString('en-GB')} {o.fiat}/{o.asset}</p>
+                    <p className="font-medium">{o.ref} · Sell {crypto8(o.amount, o.asset)} · {priceFmt(o.rate)} {o.fiat}/{o.asset}</p>
                     <p className="text-xs text-muted-foreground">{o.network} · total {money(o.amount * o.rate, o.fiat)} · expires {formatDate(o.expires_at)}{own ? ' · your order' : ''}</p>
                     {o.note ? <p className="mt-1 text-sm">{o.note}</p> : null}
                   </div>
-                  {!own && trade ? <Button size="sm" variant="outline" onClick={() => setOffering(offering === o.id ? null : o.id)}>Buy</Button> : <Badge meta={ORDER_STATUS[o.status]} />}
+                  {!own && trade ? <Button size="sm" variant="outline" onClick={() => openOffer(o)}>Buy</Button> : <Badge meta={ORDER_STATUS[o.status]} />}
                 </div>
                 {offering === o.id ? <OfferForm order={o} wallets={accounts.data ?? []} onDone={() => { setOffering(null); board.reload(); }} /> : null}
               </Card>
@@ -184,7 +215,7 @@ function Mine({ company }) {
                 {data.data.orders.map((o) => (
                   <li key={o.id} className="rounded-xl border border-border p-3" data-testid="my-order">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium">{o.ref} · {crypto8(o.amount, o.asset)} · {Number(o.rate).toLocaleString('en-GB')} {o.fiat}</p>
+                      <p className="font-medium">{o.ref} · {crypto8(o.amount, o.asset)} · {priceFmt(o.rate)} {o.fiat}</p>
                       <div className="flex items-center gap-2">
                         <Badge meta={ORDER_STATUS[o.status]} />
                         {o.status === 'published' && trade ? <Button size="sm" variant="outline" disabled={pending} onClick={() => run('mp_cancel_order', { p_order: o.id })}>Cancel</Button> : null}
@@ -291,7 +322,34 @@ function Room({ company }) {
       <TradeSummary trade={t} extra={[['Your side', side === 'seller' ? 'Seller' : 'Buyer'], ['Time left to pay', ['escrow_funded', 'activated'].includes(t.status) ? dueIn(t.pay_deadline) : '—']]} />
       <FormError message={error} />
       <Card title="What to do now">
-        {side === 'seller' ? (
+        {['completed', 'cancelled', 'expired'].includes(t.status) ? (
+          <p className="text-sm text-muted-foreground" data-testid="instructions-closed">
+            {t.status === 'completed' ? 'This trade is completed. No further payment or deposit is needed.'
+              : t.status === 'cancelled' ? 'This trade was cancelled. Do not send any payment or deposit for it.'
+              : 'This trade expired. Do not send any payment or deposit for it.'}
+          </p>
+        ) : t.status === 'disputed' || activeCase ? (
+          <p className="text-sm text-muted-foreground" data-testid="instructions-dispute">
+            A dispute is open. Do not send any further payment or deposit unless our team asks you to. Follow the case below.
+          </p>
+        ) : side === 'seller' && t.status !== 'activated' ? (
+          <div className="space-y-3 text-sm" data-testid="instructions">
+            <p>{t.status === 'escrow_funded' ? 'Your deposit is confirmed. Wait for the buyer to pay.'
+              : t.status === 'payment_reported' ? 'The buyer reports that the payment was sent.'
+              : 'The buyer confirmed the payment.'} You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on your account “{si.receive_account}”.</p>
+            {t.status === 'payment_reported' && trade ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span>The buyer reports payment reference <b>{t.payment_reference}</b>.</span>
+                <Button size="sm" disabled={pending} onClick={() => run('mp_confirm_payment', { p_trade: t.id })}>I received the money</Button>
+              </div>
+            ) : null}
+            {t.status === 'payment_confirmed' ? <p className="text-muted-foreground">Our team releases the crypto. No action is needed from you.</p> : null}
+          </div>
+        ) : side === 'buyer' && !['activated', 'escrow_funded'].includes(t.status) ? (
+          <p className="text-sm text-muted-foreground" data-testid="instructions">
+            {t.status === 'payment_reported' ? 'Your payment is reported. Waiting for the seller to confirm it.' : 'Payment confirmed. Our team releases the crypto to your wallet.'}
+          </p>
+        ) : side === 'seller' ? (
           <div className="space-y-3 text-sm" data-testid="instructions">
             <p>1. Send exactly <b>{crypto8(si.deposit_amount, t.asset)}</b> on <b>{si.deposit_network}</b> to the Cryp2bus settlement wallet:</p>
             <p className="break-all rounded-lg bg-secondary/40 px-3 py-2 font-mono">{si.deposit_address}</p>
@@ -311,7 +369,7 @@ function Room({ company }) {
           </div>
         ) : (
           <div className="space-y-3 text-sm" data-testid="instructions">
-            {t.status === 'activated' ? <Notice tone="amber">Wait: the seller deposit is not confirmed yet. Do not pay before it is.</Notice> : null}
+            {t.status === 'activated' ? <Notice tone="amber">Wait: the seller deposit is not confirmed yet. Do not pay before it is. The payment deadline below was set when the trade started and includes the time the seller has to deposit.</Notice> : null}
             <p>Pay <b>{money(bi.pay_fiat, bi.pay_currency)}</b> by bank transfer to <b>{bi.pay_to_holder}</b>, IBAN <span className="font-mono">{bi.pay_to_iban}</span>{bi.pay_to_bic ? ` (BIC ${bi.pay_to_bic})` : ''}, before {formatDate(t.pay_deadline)}.</p>
             <p>You receive <b>{crypto8(bi.receive_amount, t.asset)}</b> on {bi.receive_network} at <span className="break-all font-mono">{bi.receive_address}</span>.</p>
             {t.status === 'escrow_funded' && trade ? (

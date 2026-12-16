@@ -19,7 +19,14 @@ export function errorText(error) {
   if (/Invalid login credentials/i.test(message)) return 'The email or password is not correct.';
   if (/Email not confirmed/i.test(message)) return 'Confirm your email first. Check your inbox for the link.';
   if (/row-level security|permission denied|42501/i.test(message)) return 'You do not have permission for this action.';
-  if (/rate limit/i.test(message)) return 'Too many attempts. Wait a few minutes and try again.';
+  if (/rate limit/i.test(message)) {
+    const at = message.match(/after (\d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}) UTC/);
+    if (at) {
+      const when = new Date(`${at[1]} UTC`);
+      if (!Number.isNaN(when.getTime())) return `Too many attempts. You can try again after ${when.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (your local time).`;
+    }
+    return 'Too many attempts. Wait a few minutes and try again.';
+  }
   return message.replace(/^.*?:\s(?=[A-Z])/, '');
 }
 
