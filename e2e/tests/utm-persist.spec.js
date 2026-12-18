@@ -59,7 +59,7 @@ async function spaGo(page, path) {
 async function fillAndSubmit(page, email, messenger = '') {
   // Contact form (18 Dec 2026): E-mail required, Phone and WhatsApp or Telegram optional.
   const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Send contact details' }) }).first();
-  await expect(form.locator('input:not([type=checkbox]):not([tabindex="-1"])')).toHaveCount(3);
+  await expect(form.locator('input:not([type=checkbox]):not([type=hidden]):not([tabindex="-1"])')).toHaveCount(3);
   await expect(form.locator('select, textarea')).toHaveCount(0);
   await form.locator('input[type=email]').fill(email);
   await form.locator('input[type=tel]').fill('+49301234567');
