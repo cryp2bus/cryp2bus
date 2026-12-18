@@ -79,9 +79,9 @@ function LeadModal({ onClose, source, title, message, extra, interest }) {
         </button>
         <h2 className="font-display text-xl font-bold pr-8">{title || 'Apply for our services now'}</h2>
         <p className="text-sm text-muted-foreground mt-1 mb-5">
-          Tell us what you need, and our team will contact you immediately.
+          Leave your contact details, and our team will get back to you shortly.
         </p>
-        <LeadForm source={source} defaultInterest={interest} initialMessage={message} extra={extra} compact />
+        <LeadForm source={source} defaultInterest={interest} initialMessage={message} extra={extra} />
       </div>
     </div>
   );

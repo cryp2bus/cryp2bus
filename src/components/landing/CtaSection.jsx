@@ -8,8 +8,8 @@ export default function CtaSection() {
           <div className="text-center max-w-2xl mx-auto mb-8">
             <h2 className="font-display text-3xl sm:text-4xl font-bold">Apply for our services now</h2>
             <p className="mt-3 text-sm text-muted-foreground">
-              Tell us what you need and how you plan to use cryptocurrency in your business model,
-              and our team will contact you immediately.
+              Leave your contact details,
+              and our team will get back to you shortly.
             </p>
           </div>
           <LeadForm source="home-apply" />
