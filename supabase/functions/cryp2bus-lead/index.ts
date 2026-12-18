@@ -17,6 +17,8 @@ const ALLOWED = new Set([
 
 const CHANNELS = new Set(["whatsapp", "telegram", "signal", "email", "phone"]);
 const HANDLE_REQUIRED = new Set(["whatsapp", "telegram", "signal"]);
+// contact-v4 (landing contact form, 18 Dec 2026): E-mail required; Phone and "WhatsApp or Telegram" optional.
+const CONTACT_FORM = "contact-v4";
 
 function cors(origin: string | null) {
   const h: Record<string, string> = { "Content-Type": "application/json", Vary: "Origin" };
@@ -82,19 +84,21 @@ async function enqueueLeadEmails(row: {
     console.error("lead notify skipped: C2B_LEAD_NOTIFY_TO is empty");
     return;
   }
-  const company = dash(row.company);
+  const company = row.company || (row.email ? `contact ${row.email}` : "—");
   const country = dash(row.country);
   const subject = `New Cryp2bus application: ${company} (${country})`.replace(/[\r\n]+/g, " ").slice(0, 200);
   const contact = row.contact_channel
     ? row.contact_handle
       ? `${row.contact_channel}: ${row.contact_handle}`
       : row.contact_channel
+    : row.contact_handle
+    ? `WhatsApp or Telegram: ${row.contact_handle}`
     : "—";
   const created = tbilisiStamp(row.created_at instanceof Date ? row.created_at : new Date(row.created_at));
   const body = [
     Deno.env.get("C2B_ENV") === "test" ? "[TEST] A new application was submitted on the TEST site." : "A new application was submitted on cryp2bus.com.",
     "",
-    `Company: ${company}`,
+    `Company: ${dash(row.company)}`,
     `Country: ${country}`,
     `Name: ${dash(row.name)}`,
     `Email: ${row.email}`,
@@ -234,7 +238,10 @@ Deno.serve(async (req) => {
   }
 
   const storedChannel = CHANNELS.has(channel) ? channel : null;
-  const storedHandle = storedChannel && HANDLE_REQUIRED.has(storedChannel) ? handle : null;
+  // contact-v4 sends the free "WhatsApp or Telegram" value as contact_handle without a channel.
+  const storedHandle = (storedChannel && HANDLE_REQUIRED.has(storedChannel)) || (formId === CONTACT_FORM && !storedChannel)
+    ? handle
+    : null;
   const company = s(d.company, 200);
   const country = s(d.country, 100);
   const name = s(d.name, 200);

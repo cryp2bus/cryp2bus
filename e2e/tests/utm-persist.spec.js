@@ -32,17 +32,19 @@ async function sqlReadOnly(query) {
 }
 const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
-async function leadRow(company) {
-  const list = await opsRpc('c2b_admin_leads_list', { p_search: company, p_limit: 5 });
-  const hit = (list.rows || []).find((r) => r.company === company);
+async function leadRow(email) {
+  const list = await opsRpc('c2b_admin_leads_list', { p_search: email, p_limit: 5 });
+  const hit = (list.rows || []).find((r) => r.email === email);
   if (!hit) return undefined;
   const detail = await opsRpc('c2b_admin_lead_detail', { p_lead: hit.id });
   const lead = detail.lead || detail;
-  const raw = await sqlReadOnly(`select raw->>'referrer_host' as referrer_host from cryp2bus.leads where id = ${lit(hit.id)}`);
-  return { ...lead, ...(raw ? { referrer_host: raw[0]?.referrer_host ?? null } : {}) };
+  const raw = await sqlReadOnly(
+    'select raw->>\'referrer_host\' as referrer_host, contact_handle, phone, form from cryp2bus.leads where id = ' + lit(hit.id),
+  );
+  return { ...lead, ...(raw ? raw[0] : {}) };
 }
 
-const isQaLead = (r) => String(r.company).startsWith('QA UTM test') && String(r.email).endsWith('-utm@example.test');
+const isQaLead = (r) => String(r.email).startsWith('e2e-') && String(r.email).endsWith('-utm@example.test');
 
 const stored = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('cryp2bus_utm') || '{}'));
 
@@ -54,23 +56,23 @@ async function spaGo(page, path) {
   }, path);
 }
 
-async function fillAndSubmit(page, company) {
-  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Submit application' }) }).first();
-  await form.getByPlaceholder('Acme GmbH').fill(company);
-  await form.locator('select').nth(0).selectOption('Germany');
-  await form.getByPlaceholder('Jane Smith').fill('QA Tester');
-  await form.locator('input[type=email]').fill(`e2e-${run}-utm@example.test`);
+async function fillAndSubmit(page, email, messenger = '') {
+  // Contact form (18 Dec 2026): E-mail required, Phone and WhatsApp or Telegram optional.
+  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Send contact details' }) }).first();
+  await expect(form.locator('input:not([type=checkbox]):not([tabindex="-1"])')).toHaveCount(3);
+  await expect(form.locator('select, textarea')).toHaveCount(0);
+  await form.locator('input[type=email]').fill(email);
   await form.locator('input[type=tel]').fill('+49301234567');
-  await form.locator('select').nth(1).selectOption('email');
+  if (messenger) await form.getByPlaceholder('+49 30 1234567 or @username').fill(messenger);
   await form.locator('input[type=checkbox]').first().check();
   await waitCaptcha(page);
-  await form.getByRole('button', { name: 'Submit application' }).click();
-  await expect(page.getByText('Application received')).toBeVisible({ timeout: 30_000 });
+  await form.getByRole('button', { name: 'Send contact details' }).click();
+  await expect(page.getByText('Request received')).toBeVisible({ timeout: 30_000 });
 }
 
 test.afterAll(async () => {
   // Mark the test leads rejected with a QA note (the status list has no 'qa'); nothing is deleted. TEST only.
-  const list = await opsRpc('c2b_admin_leads_list', { p_search: 'QA UTM test', p_limit: 100 });
+  const list = await opsRpc('c2b_admin_leads_list', { p_search: '-utm@example.test', p_limit: 100 });
   for (const r of list.rows || []) {
     if (isQaLead(r) && r.status !== 'rejected') {
       await opsRpc('c2b_admin_lead_set_status', { p_lead: r.id, p_status: 'rejected', p_note: 'QA UTM test lead (automated)' });
@@ -91,13 +93,14 @@ test('reject cookies: UTMs survive reload and SPA navigation to /apply', async (
 
   await spaGo(page, '/cryp2bus-test/apply');
   await expect(page).toHaveURL(/\/apply$/);
-  await expect(page.getByRole('button', { name: 'Submit application' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send contact details' })).toBeVisible();
 
-  const company = `QA UTM test reject ${run}`;
-  await fillAndSubmit(page, company);
+  const email = `e2e-${run}-reject-utm@example.test`;
+  await fillAndSubmit(page, email, '@qa_utm_reject');
   await page.screenshot({ path: `${SHOTS}/test-v6-utm-reject-submitted.png` });
-  await expect.poll(async () => (await leadRow(company))?.utm_source, { timeout: 20_000 }).toBe('test_src');
-  const row = await leadRow(company);
+  await expect.poll(async () => (await leadRow(email))?.utm_source, { timeout: 20_000 }).toBe('test_src');
+  const row = await leadRow(email);
+  if ('contact_handle' in row) expect(row).toMatchObject({ contact_handle: '@qa_utm_reject', form: 'contact-v4' });
   expect(row).toMatchObject({ utm_source: 'test_src', utm_medium: 'cpc', utm_campaign: 'test_camp', utm_content: 'qa_banner', fbclid: null });
   if ('referrer_host' in row) expect(row.referrer_host).toBe('www.google.com');
   await ctx.close();
@@ -110,11 +113,11 @@ test('accept cookies: UTMs and click id are kept', async ({ browser }) => {
   await page.getByRole('button', { name: 'Accept all' }).click();
   await page.reload();
   await spaGo(page, '/cryp2bus-test/apply');
-  await expect(page.getByRole('button', { name: 'Submit application' })).toBeVisible();
-  const company = `QA UTM test accept ${run}`;
-  await fillAndSubmit(page, company);
-  await expect.poll(async () => (await leadRow(company))?.utm_source, { timeout: 20_000 }).toBe('test_src_ok');
-  const row = await leadRow(company);
+  await expect(page.getByRole('button', { name: 'Send contact details' })).toBeVisible();
+  const email = `e2e-${run}-accept-utm@example.test`;
+  await fillAndSubmit(page, email);
+  await expect.poll(async () => (await leadRow(email))?.utm_source, { timeout: 20_000 }).toBe('test_src_ok');
+  const row = await leadRow(email);
   expect(row).toMatchObject({ utm_source: 'test_src_ok', utm_medium: 'social', utm_campaign: 'test_camp_ok', fbclid: 'QA_FB_OK' });
   await ctx.close();
 });
@@ -125,10 +128,10 @@ test('no UTM: lead stored without campaign tags', async ({ browser }) => {
   await page.goto('./apply');
   const reject = page.getByRole('button', { name: 'Reject all' });
   if (await reject.isVisible().catch(() => false)) await reject.click();
-  const company = `QA UTM test none ${run}`;
-  await fillAndSubmit(page, company);
-  await expect.poll(async () => Boolean(await leadRow(company)), { timeout: 20_000 }).toBe(true);
-  const row = await leadRow(company);
+  const email = `e2e-${run}-none-utm@example.test`;
+  await fillAndSubmit(page, email);
+  await expect.poll(async () => Boolean(await leadRow(email)), { timeout: 20_000 }).toBe(true);
+  const row = await leadRow(email);
   expect(row).toMatchObject({ utm_source: null, utm_medium: null, utm_campaign: null });
   expect(await stored(page)).toEqual({});
   await ctx.close();
