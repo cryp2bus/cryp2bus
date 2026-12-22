@@ -163,6 +163,70 @@ export async function normaliseSumsubPayload(provider: string, rawBody: string):
 // Sumsub KYB (real). Request signing: X-App-Token, X-App-Access-Ts, X-App-Access-Sig =
 // HMAC_SHA256_HEX(secret, ts + METHOD + path + body). Webhook digest: X-Payload-Digest.
 // ---------------------------------------------------------------------------------------------
+// ISO 3166-1: Sumsub expects alpha-3 codes. Cryp2bus stores the country of registration as an
+// English name (company form) — map names and alpha-2 codes; unknown values are omitted.
+const ISO3: Record<string, string> = {
+  AF: "AFG", AX: "ALA", AL: "ALB", DZ: "DZA", AS: "ASM", AD: "AND", AO: "AGO", AI: "AIA", AQ: "ATA", AG: "ATG", AR: "ARG", AM: "ARM",
+  AW: "ABW", AU: "AUS", AT: "AUT", AZ: "AZE", BS: "BHS", BH: "BHR", BD: "BGD", BB: "BRB", BY: "BLR", BE: "BEL", BZ: "BLZ", BJ: "BEN",
+  BM: "BMU", BT: "BTN", BO: "BOL", BQ: "BES", BA: "BIH", BW: "BWA", BV: "BVT", BR: "BRA", IO: "IOT", BN: "BRN", BG: "BGR", BF: "BFA",
+  BI: "BDI", CV: "CPV", KH: "KHM", CM: "CMR", CA: "CAN", KY: "CYM", CF: "CAF", TD: "TCD", CL: "CHL", CN: "CHN", CX: "CXR", CC: "CCK",
+  CO: "COL", KM: "COM", CG: "COG", CD: "COD", CK: "COK", CR: "CRI", CI: "CIV", HR: "HRV", CU: "CUB", CW: "CUW", CY: "CYP", CZ: "CZE",
+  DK: "DNK", DJ: "DJI", DM: "DMA", DO: "DOM", EC: "ECU", EG: "EGY", SV: "SLV", GQ: "GNQ", ER: "ERI", EE: "EST", SZ: "SWZ", ET: "ETH",
+  FK: "FLK", FO: "FRO", FJ: "FJI", FI: "FIN", FR: "FRA", GF: "GUF", PF: "PYF", TF: "ATF", GA: "GAB", GM: "GMB", GE: "GEO", DE: "DEU",
+  GH: "GHA", GI: "GIB", GR: "GRC", GL: "GRL", GD: "GRD", GP: "GLP", GU: "GUM", GT: "GTM", GG: "GGY", GN: "GIN", GW: "GNB", GY: "GUY",
+  HT: "HTI", HM: "HMD", VA: "VAT", HN: "HND", HK: "HKG", HU: "HUN", IS: "ISL", IN: "IND", ID: "IDN", IR: "IRN", IQ: "IRQ", IE: "IRL",
+  IM: "IMN", IL: "ISR", IT: "ITA", JM: "JAM", JP: "JPN", JE: "JEY", JO: "JOR", KZ: "KAZ", KE: "KEN", KI: "KIR", KP: "PRK", KR: "KOR",
+  KW: "KWT", KG: "KGZ", LA: "LAO", LV: "LVA", LB: "LBN", LS: "LSO", LR: "LBR", LY: "LBY", LI: "LIE", LT: "LTU", LU: "LUX", MO: "MAC",
+  MG: "MDG", MW: "MWI", MY: "MYS", MV: "MDV", ML: "MLI", MT: "MLT", MH: "MHL", MQ: "MTQ", MR: "MRT", MU: "MUS", YT: "MYT", MX: "MEX",
+  FM: "FSM", MD: "MDA", MC: "MCO", MN: "MNG", ME: "MNE", MS: "MSR", MA: "MAR", MZ: "MOZ", MM: "MMR", NA: "NAM", NR: "NRU", NP: "NPL",
+  NL: "NLD", NC: "NCL", NZ: "NZL", NI: "NIC", NE: "NER", NG: "NGA", NU: "NIU", NF: "NFK", MK: "MKD", MP: "MNP", NO: "NOR", OM: "OMN",
+  PK: "PAK", PW: "PLW", PS: "PSE", PA: "PAN", PG: "PNG", PY: "PRY", PE: "PER", PH: "PHL", PN: "PCN", PL: "POL", PT: "PRT", PR: "PRI",
+  QA: "QAT", RE: "REU", RO: "ROU", RU: "RUS", RW: "RWA", BL: "BLM", SH: "SHN", KN: "KNA", LC: "LCA", MF: "MAF", PM: "SPM", VC: "VCT",
+  WS: "WSM", SM: "SMR", ST: "STP", SA: "SAU", SN: "SEN", RS: "SRB", SC: "SYC", SL: "SLE", SG: "SGP", SX: "SXM", SK: "SVK", SI: "SVN",
+  SB: "SLB", SO: "SOM", ZA: "ZAF", GS: "SGS", SS: "SSD", ES: "ESP", LK: "LKA", SD: "SDN", SR: "SUR", SJ: "SJM", SE: "SWE", CH: "CHE",
+  SY: "SYR", TW: "TWN", TJ: "TJK", TZ: "TZA", TH: "THA", TL: "TLS", TG: "TGO", TK: "TKL", TO: "TON", TT: "TTO", TN: "TUN", TR: "TUR",
+  TM: "TKM", TC: "TCA", TV: "TUV", UG: "UGA", UA: "UKR", AE: "ARE", GB: "GBR", US: "USA", UM: "UMI", UY: "URY", UZ: "UZB", VU: "VUT",
+  VE: "VEN", VN: "VNM", VG: "VGB", VI: "VIR", WF: "WLF", EH: "ESH", YE: "YEM", ZM: "ZMB", ZW: "ZWE", XK: "XKX",
+};
+const NAME3: Record<string, string> = {
+  "afghanistan": "AFG", "albania": "ALB", "algeria": "DZA", "andorra": "AND", "angola": "AGO", "argentina": "ARG", "armenia": "ARM",
+  "australia": "AUS", "austria": "AUT", "azerbaijan": "AZE", "bahamas": "BHS", "bahrain": "BHR", "bangladesh": "BGD", "barbados": "BRB",
+  "belarus": "BLR", "belgium": "BEL", "belize": "BLZ", "benin": "BEN", "bhutan": "BTN", "bolivia": "BOL", "bosnia and herzegovina": "BIH",
+  "botswana": "BWA", "brazil": "BRA", "brunei": "BRN", "bulgaria": "BGR", "burkina faso": "BFA", "cambodia": "KHM", "cameroon": "CMR",
+  "canada": "CAN", "chile": "CHL", "china": "CHN", "colombia": "COL", "costa rica": "CRI", "croatia": "HRV", "cuba": "CUB", "cyprus": "CYP",
+  "czech republic": "CZE", "czechia": "CZE", "denmark": "DNK", "dominican republic": "DOM", "ecuador": "ECU", "egypt": "EGY",
+  "el salvador": "SLV", "estonia": "EST", "ethiopia": "ETH", "finland": "FIN", "france": "FRA", "georgia": "GEO", "germany": "DEU",
+  "ghana": "GHA", "greece": "GRC", "guatemala": "GTM", "hong kong": "HKG", "hungary": "HUN", "iceland": "ISL", "india": "IND",
+  "indonesia": "IDN", "iran": "IRN", "iraq": "IRQ", "ireland": "IRL", "israel": "ISR", "italy": "ITA", "jamaica": "JAM", "japan": "JPN",
+  "jordan": "JOR", "kazakhstan": "KAZ", "kenya": "KEN", "kuwait": "KWT", "kyrgyzstan": "KGZ", "latvia": "LVA", "lebanon": "LBN",
+  "liechtenstein": "LIE", "lithuania": "LTU", "luxembourg": "LUX", "malaysia": "MYS", "malta": "MLT", "mauritius": "MUS", "mexico": "MEX",
+  "moldova": "MDA", "monaco": "MCO", "mongolia": "MNG", "montenegro": "MNE", "morocco": "MAR", "netherlands": "NLD", "new zealand": "NZL",
+  "nigeria": "NGA", "north macedonia": "MKD", "macedonia": "MKD", "norway": "NOR", "oman": "OMN", "pakistan": "PAK", "panama": "PAN",
+  "paraguay": "PRY", "peru": "PER", "philippines": "PHL", "poland": "POL", "portugal": "PRT", "qatar": "QAT", "romania": "ROU",
+  "russia": "RUS", "san marino": "SMR", "saudi arabia": "SAU", "senegal": "SEN", "serbia": "SRB", "singapore": "SGP", "slovakia": "SVK",
+  "slovenia": "SVN", "south africa": "ZAF", "south korea": "KOR", "korea": "KOR", "spain": "ESP", "sri lanka": "LKA", "sweden": "SWE",
+  "switzerland": "CHE", "taiwan": "TWN", "thailand": "THA", "tunisia": "TUN", "turkey": "TUR", "turkiye": "TUR", "ukraine": "UKR",
+  "united arab emirates": "ARE", "uae": "ARE", "united kingdom": "GBR", "uk": "GBR", "great britain": "GBR", "united states": "USA",
+  "united states of america": "USA", "usa": "USA", "uruguay": "URY", "uzbekistan": "UZB", "venezuela": "VEN", "vietnam": "VNM",
+  "kosovo": "XKX",
+};
+
+/** Country name / ISO alpha-2 / alpha-3 -> ISO alpha-3, or "" when unknown. */
+export function toAlpha3(country?: string | null): string {
+  const c = String(country ?? "").trim();
+  if (!c) return "";
+  const up = c.toUpperCase();
+  if (/^[A-Z]{3}$/.test(up) && Object.values(ISO3).includes(up)) return up;
+  if (/^[A-Z]{2}$/.test(up) && ISO3[up]) return ISO3[up];
+  return NAME3[c.toLowerCase()] ?? "";
+}
+
+export type SumsubApplicantType = "company" | "individual";
+
+// ---------------------------------------------------------------------------------------------
+// Sumsub KYB (real). Request signing: X-App-Token, X-App-Access-Ts, X-App-Access-Sig =
+// HMAC_SHA256_HEX(secret, ts + METHOD + path + body). Webhook digest: X-Payload-Digest.
+// ---------------------------------------------------------------------------------------------
 export class SumsubKybProvider implements KybProvider {
   readonly name = "sumsub";
   constructor(
@@ -171,7 +235,16 @@ export class SumsubKybProvider implements KybProvider {
     private readonly webhookSecret: string,
     private readonly levelName = "basic-kyb-level",
     private readonly baseUrl = "https://api.sumsub.com",
+    private readonly applicantType: SumsubApplicantType = "company",
   ) {}
+
+  /** Sandbox app tokens start with "sbx:"; only then is the review simulation endpoint allowed. */
+  get sandbox(): boolean {
+    return this.appToken.startsWith("sbx:");
+  }
+  get level(): string {
+    return this.levelName;
+  }
 
   private async signed(method: string, path: string, body = ""): Promise<Response> {
     const ts = Math.floor(Date.now() / 1000).toString();
@@ -184,17 +257,66 @@ export class SumsubKybProvider implements KybProvider {
     });
   }
 
-  async createApplicant(input: KybApplicantInput): Promise<KybApplicant> {
-    const path = `/resources/applicants?levelName=${encodeURIComponent(this.levelName)}`;
-    const body = JSON.stringify({
+  private applicantBody(input: KybApplicantInput, type: SumsubApplicantType): string {
+    const country = toAlpha3(input.country);
+    if (type === "company") {
+      return JSON.stringify({
+        externalUserId: input.externalUserId,
+        type: "company",
+        info: { companyInfo: { companyName: input.companyName, registrationNumber: input.registrationNumber ?? "", ...(country ? { country } : {}) } },
+      });
+    }
+    // Individual fallback (Sandbox plans without company applicants): the company is represented by
+    // its externalUserId (our company id); the company name is kept as the applicant's last name.
+    return JSON.stringify({
       externalUserId: input.externalUserId,
-      type: "company",
-      info: { companyInfo: { companyName: input.companyName, registrationNumber: input.registrationNumber ?? "", country: input.country ?? "" } },
+      type: "individual",
+      fixedInfo: { firstName: "Company", lastName: input.companyName.slice(0, 100), ...(country ? { country } : {}) },
     });
-    const res = await this.signed("POST", path, body);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok && res.status !== 409) throw new Error(`sumsub create applicant failed: ${res.status}`);
-    return { provider: this.name, applicantId: String(data.id ?? ""), externalUserId: input.externalUserId, status: "created" };
+  }
+
+  private async findByExternalUserId(externalUserId: string): Promise<string> {
+    const res = await this.signed("GET", `/resources/applicants/-;externalUserId=${encodeURIComponent(externalUserId)}/one`);
+    if (!res.ok) return "";
+    const d = await res.json().catch(() => ({}));
+    return String(d.id ?? "");
+  }
+
+  private async postApplicant(input: KybApplicantInput, type: SumsubApplicantType): Promise<{ status: number; data: Record<string, unknown>; text: string }> {
+    const path = `/resources/applicants?levelName=${encodeURIComponent(this.levelName)}`;
+    const res = await this.signed("POST", path, this.applicantBody(input, type));
+    const text = await res.text();
+    let data: Record<string, unknown> = {};
+    try { data = JSON.parse(text); } catch { /* non-json error body */ }
+    return { status: res.status, data, text };
+  }
+
+  async createApplicant(input: KybApplicantInput): Promise<KybApplicant & { applicantType: SumsubApplicantType; existing: boolean }> {
+    let type = this.applicantType;
+    let r = await this.postApplicant(input, type);
+    // Sandbox plans without company (KYB) levels refuse or ignore type "company": fall back to an
+    // individual applicant on the same level, only in Sandbox. Production keeps the company path.
+    if (type === "company" && this.sandbox && ((r.status >= 400 && !(r.status === 409 && /already exists/i.test(r.text))) || (r.status < 300 && r.data.type === "individual"))) {
+      if (r.status < 300 && r.data.id) {
+        // Sumsub created it as an individual anyway: reuse it.
+        return { provider: this.name, applicantId: String(r.data.id), externalUserId: input.externalUserId, status: "created", applicantType: "individual", existing: false };
+      }
+      type = "individual";
+      r = await this.postApplicant(input, type);
+    }
+    if (r.status === 409 && !/already exists/i.test(r.text)) {
+      throw new Error(`sumsub create applicant failed: 409 ${String(r.data.description ?? "").slice(0, 160)}`);
+    }
+    if (r.status === 409) {
+      const m = /already exists:\s*([0-9a-f]{16,40})/i.exec(r.text);
+      const id = (m?.[1] ?? "") || await this.findByExternalUserId(input.externalUserId);
+      if (!id) throw new Error("sumsub applicant exists but could not be loaded");
+      return { provider: this.name, applicantId: id, externalUserId: input.externalUserId, status: "created", applicantType: type, existing: true };
+    }
+    if (r.status >= 300) throw new Error(`sumsub create applicant failed: ${r.status} ${String(r.data.description ?? "").slice(0, 160)}`);
+    const id = String(r.data.id ?? "");
+    if (!id) throw new Error("sumsub create applicant: empty id");
+    return { provider: this.name, applicantId: id, externalUserId: input.externalUserId, status: "created", applicantType: type, existing: false };
   }
 
   async getStatus(applicantId: string): Promise<{ status: KybStatus; verdict: KybVerdict; labels: string[] }> {
@@ -203,6 +325,21 @@ export class SumsubKybProvider implements KybProvider {
     const d = await res.json();
     const ev = await normaliseSumsubPayload(this.name, JSON.stringify({ applicantId, reviewStatus: d.reviewStatus, reviewResult: d.reviewResult }));
     return { status: ev.status, verdict: ev.verdict, labels: ev.labels };
+  }
+
+  /** Sandbox only: ask Sumsub to finish the review with a test verdict. Sumsub then sends its signed webhook. */
+  async simulateReview(applicantId: string, outcome: "green" | "red" | "retry"): Promise<void> {
+    if (!this.sandbox) throw new Error("simulation is available only with a Sumsub Sandbox token");
+    const body = JSON.stringify(outcome === "green"
+      ? { reviewAnswer: "GREEN" }
+      : { reviewAnswer: "RED", reviewRejectType: outcome === "retry" ? "RETRY" : "FINAL", rejectLabels: [outcome === "retry" ? "DOCUMENT_PAGE_MISSING" : "COMPANY_NOT_FOUND"] });
+    const res = await this.signed("POST", `/resources/applicants/${encodeURIComponent(applicantId)}/status/testCompleted`, body);
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      let d = "";
+      try { d = String(JSON.parse(t).description ?? ""); } catch { /* ignore */ }
+      throw new Error(`sumsub sandbox review failed: ${res.status} ${d.slice(0, 160)}`);
+    }
   }
 
   async parseWebhook(rawBody: string, headers: Headers): Promise<KybEvent> {
@@ -319,7 +456,8 @@ export function kybProvider(): KybProvider {
   const token = Deno.env.get("SUMSUB_APP_TOKEN") ?? "";
   const secret = Deno.env.get("SUMSUB_SECRET_KEY") ?? "";
   if (want === "sumsub" && token && secret) {
-    return new SumsubKybProvider(token, secret, Deno.env.get("SUMSUB_WEBHOOK_SECRET") ?? "", Deno.env.get("SUMSUB_KYB_LEVEL") ?? "basic-kyb-level");
+    const t = (Deno.env.get("SUMSUB_APPLICANT_TYPE") ?? "company").toLowerCase() === "individual" ? "individual" : "company";
+    return new SumsubKybProvider(token, secret, Deno.env.get("SUMSUB_WEBHOOK_SECRET") ?? "", Deno.env.get("SUMSUB_KYB_LEVEL") ?? "basic-kyb-level", "https://api.sumsub.com", t);
   }
   return new MockKybProvider(Deno.env.get("C2B_KYB_WEBHOOK_SECRET") ?? "");
 }

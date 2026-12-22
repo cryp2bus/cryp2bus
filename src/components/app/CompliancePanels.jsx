@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, FormError, Notice } from '@/components/app/AppChrome';
@@ -27,20 +27,55 @@ export const SCREENING_RESULT = {
   blocked: { label: 'Blocked', tone: 'red' },
 };
 
+async function complianceAction(body) {
+  const { data, error, response } = await supabase.functions.invoke('c2b-compliance', { body });
+  if (error) {
+    let message = '';
+    try { message = (await response?.clone().json())?.error ?? ''; } catch { /* ignore */ }
+    throw new Error(message || errorText(error));
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 export function KybProviderCard({ company, cases, onDone }) {
   const roles = useStaffRoles();
   const canCompliance = staffCan(roles, ['compliance', 'admin']);
   const [error, setError] = useState('');
   const [pending, setPending] = useState('');
+  const [provider, setProvider] = useState(null);
   const kase = cases?.[0];
+
+  useEffect(() => {
+    let alive = true;
+    if (!canCompliance) return undefined;
+    complianceAction({ action: 'status' }).then((s) => { if (alive) setProvider(s); }).catch(() => {});
+    return () => { alive = false; };
+  }, [canCompliance]);
+
+  const sumsubActive = provider?.kyb_provider === 'sumsub';
+  const linked = kase?.provider === 'sumsub' && !String(kase?.applicant_id ?? '').startsWith('sumsub-pending-');
 
   const run = async (label, body) => {
     setError('');
     setPending(label);
     try {
       if (body.action === 'kyb_simulate') {
-        const { error: err } = await supabase.rpc('c2b_admin_kyb_simulate', { p_company: body.company_id, p_outcome: body.outcome });
-        if (err) throw err;
+        if (kase?.provider === 'sumsub') {
+          await complianceAction(body);
+          // The verdict arrives through the signed Sumsub webhook a few seconds later.
+          for (let i = 0; i < 6; i++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            onDone?.();
+          }
+        } else {
+          const { error: err } = await supabase.rpc('c2b_admin_kyb_simulate', { p_company: body.company_id, p_outcome: body.outcome });
+          if (err) throw err;
+        }
+      } else if (body.action === 'kyb_open' && sumsubActive) {
+        await complianceAction(body);
+      } else if (body.action === 'kyb_refresh') {
+        await complianceAction(body);
       } else {
         const { error: err } = await supabase.rpc('c2b_admin_kyb_open_case', { p_company: body.company_id });
         if (err) throw err;
@@ -51,6 +86,9 @@ export function KybProviderCard({ company, cases, onDone }) {
     }
     setPending('');
   };
+
+  const showMockSim = canCompliance && kase?.provider === 'mock' && kase.status !== 'decided';
+  const showSandboxSim = canCompliance && linked && provider?.sandbox_simulator && kase.status !== 'decided';
 
   return (
     <Card title="KYB provider check">
@@ -69,21 +107,42 @@ export function KybProviderCard({ company, cases, onDone }) {
       ) : (
         <div className="space-y-3" data-testid="kyb-case">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Provider</span><span className="font-medium">{kase.provider}</span>
+            <span className="text-muted-foreground">Provider</span><span className="font-medium" data-testid="kyb-provider">{kase.provider}</span>
+            {kase.provider === 'sumsub' && provider?.sandbox_simulator ? <Badge meta={{ label: 'Sumsub Sandbox', tone: 'blue' }} /> : null}
             <Badge meta={KYB_CASE_STATUS[kase.status]} />
             <span className="text-muted-foreground">Verdict</span>
             {kase.provider_verdict ? <Badge meta={KYB_VERDICT[kase.provider_verdict]} /> : <span className="text-xs text-muted-foreground">not received</span>}
           </div>
           <dl className="grid gap-2 text-xs sm:grid-cols-2">
-            <div><dt className="text-muted-foreground">Applicant id</dt><dd className="break-all font-mono">{kase.applicant_id}</dd></div>
+            <div><dt className="text-muted-foreground">Applicant id</dt><dd className="break-all font-mono" data-testid="kyb-applicant">{kase.applicant_id}</dd></div>
             <div><dt className="text-muted-foreground">Provider updated</dt><dd>{kase.provider_updated_at ? formatDate(kase.provider_updated_at) : '—'}</dd></div>
+            {kase.level_name && kase.provider === 'sumsub' ? <div><dt className="text-muted-foreground">Level</dt><dd>{kase.level_name}</dd></div> : null}
             {kase.reject_labels?.length ? <div><dt className="text-muted-foreground">Reject labels</dt><dd>{kase.reject_labels.join(', ')}</dd></div> : null}
             {kase.decision ? <div><dt className="text-muted-foreground">Compliance decision</dt><dd>{kase.decision} · {formatDate(kase.decided_at)}</dd></div> : null}
           </dl>
           {kase.provider_verdict === 'red' ? <Notice tone="red">The provider returned RED. Review the documents before approving.</Notice> : null}
-          {canCompliance && kase.provider === 'mock' && kase.status !== 'decided' ? (
+          {canCompliance && sumsubActive && !linked && kase.status !== 'decided' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" disabled={Boolean(pending)} data-testid="kyb-sumsub-create"
+                onClick={() => run('open', { action: 'kyb_open', company_id: company.id })}>
+                {pending === 'open' ? 'Creating…' : 'Create Sumsub applicant'}
+              </Button>
+              <span className="text-xs text-muted-foreground">Creates the applicant in Sumsub and links it to this case.</span>
+            </div>
+          ) : null}
+          {canCompliance && linked ? (
+            <Button size="sm" variant="outline" disabled={Boolean(pending)} data-testid="kyb-refresh"
+              onClick={() => run('refresh', { action: 'kyb_refresh', company_id: company.id })}>
+              {pending === 'refresh' ? 'Refreshing…' : 'Refresh from Sumsub'}
+            </Button>
+          ) : null}
+          {showMockSim || showSandboxSim ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-3">
-              <span className="text-xs text-muted-foreground">Sandbox simulator (mock provider, TEST only): provider webhook result</span>
+              <span className="text-xs text-muted-foreground">
+                {showSandboxSim
+                  ? 'Sumsub Sandbox (TEST only): ask Sumsub for a test verdict; the signed Sumsub webhook updates this case'
+                  : 'Sandbox simulator (mock provider, TEST only): provider webhook result'}
+              </span>
               {['green', 'retry', 'red'].map((o) => (
                 <Button key={o} size="sm" variant="outline" disabled={Boolean(pending)} data-testid={`kyb-sim-${o}`}
                   onClick={() => run(o, { action: 'kyb_simulate', company_id: company.id, outcome: o })}>

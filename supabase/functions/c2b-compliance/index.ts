@@ -5,9 +5,12 @@
 //   kyb_open        { company_id }          -> open a provider applicant for a submitted company
 //   kyb_refresh     { company_id }          -> re-fetch applicant status from the provider
 //   kyb_simulate    { company_id, outcome } -> TEST/mock only: send a signed Sumsub-style webhook to c2b-kyb-webhook
+//                   with the Sumsub Sandbox (token sbx:...) it asks Sumsub to finish the review with a test verdict;
+//                   the real signed Sumsub webhook then updates the case.
 //   kyt_screen      { subject_type, subject_id } -> screen a wallet / movement / desk request with the KYT adapter
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { kybProvider, kytProvider } from "../_shared/providers.ts";
+import postgres from "npm:postgres@3.4.5";
+import { kybProvider, kytProvider, SumsubKybProvider } from "../_shared/providers.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -53,46 +56,98 @@ Deno.serve(async (req) => {
   const kyt = kytProvider();
 
   try {
+    // Direct DB connection (same as c2b-kyb-webhook) for service-only writes after the staff check above.
+    const withSql = async <T>(fn: (sql: ReturnType<typeof postgres>) => Promise<T>): Promise<T> => {
+      const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 1 });
+      try {
+        return await fn(sql);
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    };
+    const sumsub = kyb.name === "sumsub" ? (kyb as SumsubKybProvider) : null;
+    const isTestEnv = async () =>
+      await withSql(async (sql) => {
+        const rows = await sql`select decrypted_secret as v from vault.decrypted_secrets where name = 'c2b_environment'`;
+        return String(rows[0]?.v ?? "") === "test";
+      }).catch(() => false);
+
     if (action === "status") {
       const { data: flags } = await db.from("c2b_feature_flags").select("key, enabled").in("key", ["kyb_provider_checks", "kyt_screening"]);
+      const sandbox = Boolean(sumsub?.sandbox) && await isTestEnv();
       return reply({
         kyb_provider: kyb.name,
         kyt_provider: kyt.name,
         mock_simulator: kyb.name === "mock" && Boolean(Deno.env.get("C2B_KYB_WEBHOOK_SECRET")),
+        sandbox_simulator: sandbox,
+        kyb_level: sumsub ? sumsub.level : null,
         flags: Object.fromEntries((flags ?? []).map((f: { key: string; enabled: boolean }) => [f.key, f.enabled])),
       });
     }
 
     if (action === "kyb_open") {
       const companyId = String(body.company_id ?? "");
-      const { data: c, error } = await db.from("c2b_companies").select("id, legal_name, registration_number, country, status").eq("id", companyId).maybeSingle();
-      if (error || !c) return reply({ error: "company not found" }, 404);
+      // Staff check + idempotent case row happen in the database RPC (compliance / admin only).
       const { data: kase, error: openErr } = await db.rpc("c2b_admin_kyb_open_case", { p_company: companyId });
       if (openErr) return reply({ error: openErr.message }, 400);
-      if (kyb.name !== "mock") {
-        // Real provider: create the applicant there and store its id (service path through the webhook function is not needed).
-        const applicant = await kyb.createApplicant({ externalUserId: c.id, companyName: c.legal_name, registrationNumber: c.registration_number, country: c.country });
-        return reply({ case: kase, provider_applicant: applicant });
+      if (!sumsub) return reply({ case: kase });
+      const { data: c, error } = await db.from("c2b_companies").select("id, legal_name, registration_number, country, status").eq("id", companyId).maybeSingle();
+      if (error || !c) return reply({ error: "company not found" }, 404);
+      const row = Array.isArray(kase) ? kase[0] : kase;
+      if (row?.provider === "sumsub" && row?.applicant_id && !String(row.applicant_id).startsWith("sumsub-pending-")) {
+        return reply({ case: row, provider_applicant: { provider: "sumsub", applicantId: row.applicant_id, existing: true } });
       }
-      return reply({ case: kase });
+      // Real provider: create the applicant in Sumsub (or load the existing one for this company) and
+      // store provider = sumsub and the real applicant id, so signed Sumsub webhooks find the case.
+      const applicant = await sumsub.createApplicant({ externalUserId: c.id, companyName: c.legal_name, registrationNumber: c.registration_number, country: c.country });
+      const saved = await withSql(async (sql) => {
+        const rows = await sql`
+          update public.c2b_kyb_cases
+             set provider = 'sumsub', applicant_id = ${applicant.applicantId}, level_name = ${sumsub.level}, updated_at = now()
+           where id = ${row.id}::uuid
+           returning *`;
+        await sql`select c2b_private.c2b_audit('kyb_case.sumsub_applicant', 'kyb_case', ${row.id}::uuid, ${c.id}::uuid,
+          ${sql.json({ provider: "sumsub", applicant_id: applicant.applicantId, level: sumsub.level, applicant_type: applicant.applicantType, existing: applicant.existing })})`;
+        return rows[0];
+      });
+      return reply({ case: saved ?? row, provider_applicant: applicant });
     }
 
     if (action === "kyb_refresh") {
       const companyId = String(body.company_id ?? "");
+      if (!roles.some((r: string) => ["compliance", "admin"].includes(r))) return reply({ error: "compliance or admin only" }, 403);
       const { data: kase } = await db.from("c2b_kyb_cases").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (!kase) return reply({ error: "no provider case" }, 404);
-      if (kyb.name === "mock") return reply({ case: kase, note: "mock: status arrives through the signed webhook" });
-      const st = await kyb.getStatus(kase.applicant_id);
-      return reply({ case: kase, provider_status: st });
+      if (!sumsub || kase.provider !== "sumsub") return reply({ case: kase, note: "mock: status arrives through the signed webhook" });
+      const st = await sumsub.getStatus(kase.applicant_id);
+      const applied = await withSql(async (sql) => {
+        const rows = await sql`
+          select c2b_private.c2b_kyb_apply_provider_event(
+            'sumsub', ${`refresh-${crypto.randomUUID()}`}, ${kase.applicant_id}, ${st.status}, ${st.verdict},
+            ${st.labels}::text[], ${sql.json({ source: "kyb_refresh", reviewStatus: st.status, verdict: st.verdict })}, true) as result`;
+        const after = await sql`select * from public.c2b_kyb_cases where id = ${kase.id}::uuid`;
+        return { result: rows[0]?.result ?? "ok", case: after[0] };
+      });
+      return reply({ case: applied.case ?? kase, provider_status: st, result: applied.result });
     }
 
     if (action === "kyb_simulate") {
-      if (kyb.name !== "mock") return reply({ error: "simulation is available only with the mock provider" }, 400);
-      const secret = Deno.env.get("C2B_KYB_WEBHOOK_SECRET") ?? "";
-      if (!secret) return reply({ error: "mock webhook secret not configured" }, 503);
       const outcome = String(body.outcome ?? "green");
       if (!["green", "red", "retry"].includes(outcome)) return reply({ error: "outcome must be green, red or retry" }, 400);
       const companyId = String(body.company_id ?? "");
+      if (sumsub) {
+        if (!sumsub.sandbox) return reply({ error: "simulation is available only with a Sumsub Sandbox token" }, 400);
+        if (!(await isTestEnv())) return reply({ error: "simulation is available only on TEST" }, 403);
+        if (!roles.some((r: string) => ["compliance", "admin"].includes(r))) return reply({ error: "compliance or admin only" }, 403);
+        const { data: kase } = await db.from("c2b_kyb_cases").select("applicant_id, provider").eq("company_id", companyId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (!kase) return reply({ error: "no provider case" }, 404);
+        if (kase.provider !== "sumsub") return reply({ error: "create the Sumsub applicant first" }, 400);
+        await sumsub.simulateReview(kase.applicant_id, outcome as "green" | "red" | "retry");
+        return reply({ ok: true, provider: "sumsub", sandbox: true, outcome, note: "Sumsub Sandbox will send the signed webhook" });
+      }
+      if (kyb.name !== "mock") return reply({ error: "simulation is available only with the mock provider" }, 400);
+      const secret = Deno.env.get("C2B_KYB_WEBHOOK_SECRET") ?? "";
+      if (!secret) return reply({ error: "mock webhook secret not configured" }, 503);
       const { data: kase } = await db.from("c2b_kyb_cases").select("applicant_id, external_user_id").eq("company_id", companyId).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (!kase) return reply({ error: "no provider case" }, 404);
       const mock = kyb as unknown as { buildWebhook(a: string, o: "green" | "red" | "retry", e?: string): Promise<{ body: string; digest: string }> };
