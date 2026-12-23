@@ -18,7 +18,7 @@ export const ABOUT_PAGE = {
     },
     {
       title: 'Our Infrastructure',
-      body: 'Services are provided by the operator under a white-label agreement with a MiCA-authorised crypto-asset service provider, as described above.',
+      body: 'Services are provided by the operator, as described above.',
     },
     {
       title: 'Our Approach to Compliance',

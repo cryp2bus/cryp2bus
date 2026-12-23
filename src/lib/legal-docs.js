@@ -145,7 +145,6 @@ export const LEGAL_DOCS = {
       {
         title: '6. Recipients',
         text: [
-          `${COMPANY.partnerName} (Malta), our white-label partner, if your application proceeds towards onboarding and the partner needs the information to provide crypto-asset services.`,
           'Service providers acting on our behalf: website hosting (GitHub, Inc.), storage of form submissions (Supabase, database hosted in the EU, Frankfurt), and email services. They process data only on our instructions.',
           'Meta Platforms Ireland Limited, only if you accept cookies. For the collection and transmission of data through the pixel, we and Meta may act as joint controllers; Meta’s further processing is described in Meta’s privacy policy.',
           'Binance and CoinGecko receive technical data when your browser loads market prices.',
@@ -345,7 +344,7 @@ export const LEGAL_DOCS = {
       },
       {
         title: '3. How we handle it',
-        text: 'We acknowledge your complaint, investigate it fairly and reply in writing. Where a complaint concerns crypto-asset services provided under our white-label agreement, it is handled under the complaints procedure that applies to those services, and we will tell you which procedure applies.',
+        text: 'We acknowledge your complaint, investigate it fairly and reply in writing.',
       },
       {
         title: '4. Escalation',
