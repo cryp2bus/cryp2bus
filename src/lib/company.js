@@ -1,6 +1,6 @@
 /** Brand and legal operator for Cryp2bus (cryp2bus.com). */
 export const OPERATOR_STATEMENT =
-  'Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909) under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).';
+  'Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909).';
 
 export const COMPANY = {
   brand: 'Cryp2bus',
@@ -8,9 +8,9 @@ export const COMPANY = {
   domain: 'cryp2bus.com',
   legalName: 'TELEPORT FINANCIAL SERVICES s.r.o.',
   license:
-    'VASP (Czech Republic). White-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).',
+    'VASP (Czech Republic).',
   licenseNote:
-    'VASP in the Czech Republic, under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).',
+    'VASP in the Czech Republic.',
   ico: '21369909',
   legalForm: 'Společnost s ručením omezeným (s.r.o.)',
   country: 'Czech Republic',
@@ -21,9 +21,6 @@ export const COMPANY = {
   email: 'b2b@cryp2bus.com',
   phone: '+48573569975',
   phoneDisplay: '+48 573 569 975',
-  partnerName: 'VS Digital Europe Ltd.',
-  partnerRegulator: 'Malta Financial Services Authority (MFSA)',
-  partnerLei: '984500G55775959B9C37',
   dataProtectionAuthority:
     'Úřad pro ochranu osobních údajů (Office for Personal Data Protection), Pplk. Sochora 27, 170 00 Prague 7, Czech Republic, www.uoou.gov.cz',
 };
