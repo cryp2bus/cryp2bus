@@ -9,7 +9,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // C2B_APP_URL / C2B_ALLOWED_ORIGINS are optional (used by the TEST project); PROD keeps the defaults.
 const APP_URL = Deno.env.get("C2B_APP_URL") || "https://cryp2bus.com/app";
 const DISCLOSURE =
-  "Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909) under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).";
+  "Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909).";
 const BLOCKED_DOMAINS = /@(example\.(com|org|net)|.*\.test|.*\.invalid)$/i;
 
 const ORIGINS = new Set([
