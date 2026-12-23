@@ -10,7 +10,7 @@ export const CONTACT_EMAIL = 'b2b@cryp2bus.com';
  */
 export const LEGAL = {
   disclosure:
-    'Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909) under a white-label agreement with VS Digital Europe Ltd., a crypto-asset service provider authorised under MiCA by the Malta Financial Services Authority (LEI 984500G55775959B9C37).',
+    'Cryp2bus is operated by TELEPORT FINANCIAL SERVICES s.r.o. (VASP, Czech Republic, IČO 21369909).',
 };
 
 export const STORAGE_DB_KEY = 'cryp2bus.demo.v1';
