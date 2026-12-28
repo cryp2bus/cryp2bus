@@ -101,6 +101,14 @@ function AppLayout({ nav, admin }) {
   const sidebarRef = useRef(null);
   const wasOpen = useRef(false);
   useEffect(() => setOpen(false), [pathname]);
+  // Leaving the company or support page discards in-memory edits. Idle sign-out goes to sign-in, so keep the flags for that screen.
+  useEffect(() => {
+    if (pathname.startsWith('/app/login') || pathname.startsWith('/app/signin')) return;
+    try {
+      if (!pathname.startsWith('/app/company')) sessionStorage.removeItem('c2b_unsaved_company');
+      if (!pathname.includes('/support')) sessionStorage.removeItem('c2b_unsaved_support_reply');
+    } catch { /* ignore */ }
+  }, [pathname]);
   const drawerItems = () => (drawer.current ? [...drawer.current.querySelectorAll('a[href], button:not([disabled])')].filter((el) => el.offsetParent !== null) : []);
   // V25: move focus into the opened menu and keep Tab inside it; Escape closes it and returns focus to the menu button.
   useEffect(() => {

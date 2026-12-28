@@ -35,6 +35,12 @@ export function Login() {
   const [idle] = useState(() => {
     try { const v = sessionStorage.getItem('c2b_idle_signout'); sessionStorage.removeItem('c2b_idle_signout'); return Boolean(v); } catch { return false; }
   });
+  const [unsavedCompany] = useState(() => {
+    try { const v = sessionStorage.getItem('c2b_unsaved_company'); sessionStorage.removeItem('c2b_unsaved_company'); return Boolean(v); } catch { return false; }
+  });
+  const [unsavedReply] = useState(() => {
+    try { const v = sessionStorage.getItem('c2b_unsaved_support_reply'); sessionStorage.removeItem('c2b_unsaved_support_reply'); return Boolean(v); } catch { return false; }
+  });
   if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
 
   const submit = async (event) => {
@@ -60,6 +66,8 @@ export function Login() {
     >
       <form className="space-y-4" noValidate onSubmit={submit}>
         {idle ? <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">You were signed out after a period of inactivity.</p> : null}
+        {idle && unsavedCompany ? <p className="rounded-xl border border-amber-500/40 px-4 py-3 text-sm text-muted-foreground" data-testid="idle-unsaved-company">Unsaved changes to the company profile were not saved. After you sign in, open Company &amp; KYB and enter them again.</p> : null}
+        {idle && unsavedReply ? <p className="rounded-xl border border-amber-500/40 px-4 py-3 text-sm text-muted-foreground" data-testid="idle-unsaved-reply">Your unsent support reply was not saved. After you sign in, open Support and write the reply again.</p> : null}
         <FormError message={error} />
         <Field id="email" label="Work email">
           <TextInput id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
