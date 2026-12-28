@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,10 +8,11 @@ import { must, useLoad } from '@/components/app/AppAuth';
 import { useCompany } from '@/pages/app/ClientPages';
 import { useBeneficiaries } from '@/pages/app/ClientMoney';
 import { CasePanel, TradeChat, TradeSummary, TradeTimeline, loadTradeRoom } from '@/pages/app/MarketShared';
-import { FIAT, NETWORKS, canDo, crypto8, formatDate, money, priceFmt } from '@/lib/c2b/config';
+import { FIAT, NETWORKS, canDo, crypto8, formatDate, formatDateTz, money, priceFmt } from '@/lib/c2b/config';
 import { networksFor, parseDecimal, roundHalfUp } from '@/lib/c2b/numbers';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { OFFER_STATUS, ORDER_STATUS, TRADE_STATUS, dueIn, useFeatureFlag } from '@/lib/c2b/marketplace';
+import { offerSummary, sellerReceiveAccount, tradeStep } from '@/lib/c2b/tradeStep';
 
 const CRYPTO = ['USDT', 'USDC', 'BTC', 'ETH'];
 
@@ -57,41 +58,66 @@ const BETA = 'Pilot. Cryp2bus records every movement manually with two staff mem
 function CreateOrder({ accounts, onDone }) {
   const [f, setF] = useState({ asset: 'USDT', network: 'Ethereum (ERC-20)', amount: '', fiat: 'EUR', rate: '', account: '', payHours: 24, validHours: 72, note: '' });
   const { error, pending, run } = useRpc(onDone);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const set = (k) => (e) => {
+    setF({ ...f, [k]: e.target.value });
+    if (fieldErrors[k]) setFieldErrors((prev) => ({ ...prev, [k]: validateField(k, e.target.value) }));
+  };
+  const validateField = (k, value) => {
+    if (k === 'amount') { const n = parseDecimal(value); return !Number.isFinite(n) || !(n > 0) ? 'Enter an amount greater than zero (digits, dot or comma for decimals).' : ''; }
+    if (k === 'rate') { const n = parseDecimal(value); return !Number.isFinite(n) || !(n > 0) ? 'Enter a price greater than zero (digits, dot or comma for decimals).' : ''; }
+    if (k === 'account') return value ? '' : 'Choose your bank account for the payment.';
+    return '';
+  };
+  const validateAll = (values) => {
+    const errs = {};
+    for (const k of ['amount', 'rate', 'account']) { const m = validateField(k, values[k]); if (m) errs[k] = m; }
+    return errs;
+  };
   const [formError, setFormError] = useState('');
+  // V10: validation errors sit next to their field, and the first invalid field gets focus.
+  const [fieldErrors, setFieldErrors] = useState({});
+  const formRef = useRef(null);
   const networks = networksFor(f.asset, NETWORKS);
   const amountN = parseDecimal(f.amount);
   const rateN = parseDecimal(f.rate);
   const ibans = accounts.filter((a) => a.kind === 'iban' && a.status === 'approved');
   return (
     <Card title="Sell crypto">
-      <form className="grid gap-4 sm:grid-cols-2" noValidate onSubmit={(e) => {
+      <form ref={formRef} className="grid gap-4 sm:grid-cols-2" noValidate onSubmit={(e) => {
         e.preventDefault();
         setFormError('');
-        if (!Number.isFinite(amountN) || !(amountN > 0)) return setFormError('Enter an amount greater than zero (digits, dot or comma for decimals).');
-        if (!Number.isFinite(rateN) || !(rateN > 0)) return setFormError('Enter a price greater than zero (digits, dot or comma for decimals).');
+        const errs = validateAll(f);
+        setFieldErrors(errs);
+        const firstBad = ['amount', 'rate', 'account'].find((k) => errs[k]);
+        if (firstBad) {
+          const el = formRef.current?.querySelector(`#o-${firstBad}`);
+          el?.focus();
+          el?.scrollIntoView?.({ block: 'center' });
+          return;
+        }
         if (!networks.includes(f.network)) return setFormError(`Choose a network that carries ${f.asset}.`);
-        if (!f.account) return setFormError('Choose your bank account for the payment.');
         run('mp_create_order', { p_asset: f.asset, p_network: f.network, p_amount: amountN, p_fiat: f.fiat, p_rate: rateN,
           p_payout_account: f.account, p_category: null, p_pay_window_hours: Number(f.payHours), p_valid_hours: Number(f.validHours), p_note: f.note });
       }}>
-        <div className="sm:col-span-2"><FormError message={formError || error} /></div>
+        <div className="sm:col-span-2"><FormError message={formError || error} />
+          {Object.values(fieldErrors).some(Boolean) ? <FormError message="Check the highlighted fields." /> : null}
+        </div>
         <Field id="o-asset" label="Crypto"><SelectInput id="o-asset" value={f.asset} onChange={(e) => {
           const asset = e.target.value;
           const allowed = networksFor(asset, NETWORKS);
           setF({ ...f, asset, network: allowed.includes(f.network) ? f.network : allowed[0] });
         }}>{CRYPTO.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-network" label="Network"><SelectInput id="o-network" value={f.network} onChange={set('network')}>{networks.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
-        <Field id="o-amount" label="Amount"><TextInput id="o-amount" inputMode="decimal" required value={f.amount} onChange={set('amount')} /></Field>
+        <Field id="o-amount" label="Amount" error={fieldErrors.amount}><TextInput id="o-amount" inputMode="decimal" required error={fieldErrors.amount} value={f.amount} onChange={set('amount')} /></Field>
         <Field id="o-fiat" label="Paid in"><SelectInput id="o-fiat" value={f.fiat} onChange={set('fiat')}>{FIAT.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
-        <Field id="o-rate" label={`Price per ${f.asset} in ${f.fiat}`}><TextInput id="o-rate" inputMode="decimal" required value={f.rate} onChange={set('rate')} /></Field>
+        <Field id="o-rate" label={`Price per ${f.asset} in ${f.fiat}`} error={fieldErrors.rate}><TextInput id="o-rate" inputMode="decimal" required error={fieldErrors.rate} value={f.rate} onChange={set('rate')} /></Field>
         {amountN > 0 && rateN > 0 ? (
           <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="order-preview">
             {crypto8(amountN, f.asset)} × {priceFmt(rateN)} {f.fiat} = {money(roundHalfUp(amountN * rateN, 2), f.fiat)} before fees. Use a dot or a comma for decimals.
           </p>
         ) : null}
-        <Field id="o-account" label="Your bank account for the payment">
-          <SelectInput id="o-account" required value={f.account} onChange={set('account')}>
+        <Field id="o-account" label="Your bank account for the payment" error={fieldErrors.account}>
+          <SelectInput id="o-account" required error={fieldErrors.account} value={f.account} onChange={set('account')}>
             <option value="">Choose…</option>
             {ibans.map((a) => <option key={a.id} value={a.id}>{a.label} · {a.iban}</option>)}
           </SelectInput>
@@ -149,7 +175,19 @@ function Board({ company }) {
   useEffect(() => {
     const t = setInterval(() => { setNow(Date.now()); if (document.visibilityState === 'visible') reloadBoard(); }, 30000);
     return () => clearInterval(t);
-  }, []);
+  }, [reloadBoard]);
+  // V57: re-check exactly when the next order expires, and when the tab becomes visible again.
+  const boardRows = board.data;
+  useEffect(() => {
+    const t0 = Date.now();
+    const next = (boardRows ?? []).map((o) => new Date(o.expires_at).getTime()).filter((x) => Number.isFinite(x) && x > t0).sort((x, y) => x - y)[0];
+    let timer;
+    if (next !== undefined) timer = setTimeout(() => setNow(Date.now()), Math.min(next - t0 + 5, 2147483647));
+    const onVisible = () => { if (document.visibilityState === 'visible') { setNow(Date.now()); reloadBoard(); } };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); };
+  }, [boardRows, now, reloadBoard]);
   const openOrders = (board.data ?? []).filter((o) => new Date(o.expires_at).getTime() > now);
   const openOffer = (o) => {
     if (new Date(o.expires_at).getTime() <= Date.now()) { setOffering(null); setNow(Date.now()); board.reload(); return; }
@@ -178,7 +216,7 @@ function Board({ company }) {
                   </div>
                   {!own && trade ? <Button size="sm" variant="outline" onClick={() => openOffer(o)}>Buy</Button> : <Badge meta={ORDER_STATUS[o.status]} />}
                 </div>
-                {offering === o.id ? <OfferForm order={o} wallets={accounts.data ?? []} onDone={() => { setOffering(null); board.reload(); }} /> : null}
+                {offering === o.id && new Date(o.expires_at).getTime() > now ? <OfferForm order={o} wallets={accounts.data ?? []} onDone={() => { setOffering(null); board.reload(); }} /> : null}
               </Card>
             );
           })}
@@ -196,7 +234,12 @@ function Mine({ company }) {
   const trade = canDo(company.role, 'trade');
   const data = useLoad(async () => {
     const orders = must(await supabase.from('mp_orders').select('*, mp_offers(*)').eq('seller_company_id', company.company.id).order('created_at', { ascending: false }).limit(100));
-    const offers = must(await supabase.from('mp_offers').select('*, mp_orders(ref, asset, network, fiat)').eq('buyer_company_id', company.company.id).order('created_at', { ascending: false }).limit(100));
+    // V09: mp_my_offers() returns the order ref and asset of the buyer's own offers even when the order is no
+    // longer readable (closed, cancelled or expired orders are hidden from buyers by RLS).
+    const viaRpc = await supabase.rpc('mp_my_offers');
+    const offers = viaRpc.error
+      ? must(await supabase.from('mp_offers').select('*, mp_orders(ref, asset, network, fiat)').eq('buyer_company_id', company.company.id).order('created_at', { ascending: false }).limit(100))
+      : (viaRpc.data ?? []);
     return { orders, offers };
   });
   const [tradeId, setTradeId] = useState(null);
@@ -247,7 +290,7 @@ function Mine({ company }) {
               <ul className="space-y-2 text-sm">
                 {data.data.offers.map((f) => (
                   <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/40 px-3 py-2">
-                    <span>{f.mp_orders?.ref} · {crypto8(f.amount, f.mp_orders?.asset)} · {formatDate(f.created_at)}</span>
+                    <span data-testid="my-offer">{offerSummary(f, crypto8).join(' · ')} · {formatDate(f.created_at)}</span>
                     <span className="flex items-center gap-2">
                       <Badge meta={OFFER_STATUS[f.status]} />
                       {f.status === 'pending' && trade ? <Button size="sm" variant="outline" disabled={pending} onClick={() => run('mp_withdraw_offer', { p_offer: f.id })}>Withdraw</Button> : null}
@@ -314,46 +357,50 @@ function Room({ company }) {
   const si = t.seller_instructions || {};
   const bi = t.buyer_instructions || {};
   const activeCase = room.data.cases.find((c) => c.status !== 'resolved');
+  // V01: one description of the current step drives both the header and "What to do now".
+  const step = tradeStep({ trade: t, side, caseOpen: Boolean(activeCase), movements: room.data.movements });
+  const receiveOn = sellerReceiveAccount(si);
   const canDispute = trade && !activeCase && ['activated', 'escrow_funded', 'payment_reported', 'payment_confirmed'].includes(t.status);
   return (
     <div className="space-y-6">
-      <PageHeading title={`Trade ${t.ref}`} subtitle={side === 'seller' ? 'You sell. Deposit the crypto, then confirm when the money arrives.' : 'You buy. Pay by bank transfer after the deposit is confirmed.'} />
+      <PageHeading title={`Trade ${t.ref}`} subtitle={`${side === 'seller' ? 'You sell.' : 'You buy.'} ${step.text}`} />
       <MarketNav />
       <TradeSummary trade={t} extra={[['Your side', side === 'seller' ? 'Seller' : 'Buyer'], ['Time left to pay', ['escrow_funded', 'activated'].includes(t.status) ? dueIn(t.pay_deadline) : '—']]} />
       <FormError message={error} />
       <Card title="What to do now">
         {['completed', 'cancelled', 'expired'].includes(t.status) ? (
           <p className="text-sm text-muted-foreground" data-testid="instructions-closed">
-            {t.status === 'completed' ? 'This trade is completed. No further payment or deposit is needed.'
-              : t.status === 'cancelled' ? 'This trade was cancelled. Do not send any payment or deposit for it.'
-              : 'This trade expired. Do not send any payment or deposit for it.'}
+            {step.text}
           </p>
         ) : t.status === 'disputed' || activeCase ? (
           <p className="text-sm text-muted-foreground" data-testid="instructions-dispute">
-            A dispute is open. Do not send any further payment or deposit unless our team asks you to. Follow the case below.
+            {step.text}
           </p>
         ) : side === 'seller' && t.status !== 'activated' ? (
           <div className="space-y-3 text-sm" data-testid="instructions">
-            <p>{t.status === 'escrow_funded' ? 'Your deposit is confirmed. Wait for the buyer to pay.'
-              : t.status === 'payment_reported' ? 'The buyer reports that the payment was sent.'
-              : 'The buyer confirmed the payment.'} You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on your account “{si.receive_account}”.</p>
+            <p>{step.text} You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on {receiveOn}.</p>
             {t.status === 'payment_reported' && trade ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span>The buyer reports payment reference <b>{t.payment_reference}</b>.</span>
-                <Button size="sm" disabled={pending} onClick={() => run('mp_confirm_payment', { p_trade: t.id })}>I received the money</Button>
+                <Button size="sm" disabled={pending} onClick={() => run('mp_confirm_payment', { p_trade: t.id })}>I received the money on {receiveOn}</Button>
               </div>
             ) : null}
             {t.status === 'payment_confirmed' ? <p className="text-muted-foreground">Our team releases the crypto. No action is needed from you.</p> : null}
           </div>
         ) : side === 'buyer' && !['activated', 'escrow_funded'].includes(t.status) ? (
           <p className="text-sm text-muted-foreground" data-testid="instructions">
-            {t.status === 'payment_reported' ? 'Your payment is reported. Waiting for the seller to confirm it.' : 'Payment confirmed. Our team releases the crypto to your wallet.'}
+            {step.text}
           </p>
+        ) : side === 'seller' && step.key === 'seller_deposit_prepared' ? (
+          <div className="space-y-3 text-sm" data-testid="instructions">
+            <p>{step.text}</p>
+            <p>You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on {receiveOn}.</p>
+          </div>
         ) : side === 'seller' ? (
           <div className="space-y-3 text-sm" data-testid="instructions">
             <p>1. Send exactly <b>{crypto8(si.deposit_amount, t.asset)}</b> on <b>{si.deposit_network}</b> to the Cryp2bus settlement wallet:</p>
             <p className="break-all rounded-lg bg-secondary/40 px-3 py-2 font-mono">{si.deposit_address}</p>
-            <p>2. You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on your account “{si.receive_account}”. Confirm here once it has arrived.</p>
+            <p>2. You receive <b>{money(si.receive_fiat, si.receive_currency)}</b> on {receiveOn}. Confirm here once it has arrived.</p>
             {t.status === 'payment_reported' && trade ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span>The buyer reports payment reference <b>{t.payment_reference}</b>.</span>
@@ -370,7 +417,7 @@ function Room({ company }) {
         ) : (
           <div className="space-y-3 text-sm" data-testid="instructions">
             {t.status === 'activated' ? <Notice tone="amber">Wait: the seller deposit is not confirmed yet. Do not pay before it is. The payment deadline below was set when the trade started and includes the time the seller has to deposit.</Notice> : null}
-            <p>Pay <b>{money(bi.pay_fiat, bi.pay_currency)}</b> by bank transfer to <b>{bi.pay_to_holder}</b>, IBAN <span className="font-mono">{bi.pay_to_iban}</span>{bi.pay_to_bic ? ` (BIC ${bi.pay_to_bic})` : ''}, before {formatDate(t.pay_deadline)}.</p>
+            <p>Pay <b>{money(bi.pay_fiat, bi.pay_currency)}</b> by bank transfer to <b>{bi.pay_to_holder}</b>, IBAN <span className="font-mono">{bi.pay_to_iban}</span>{bi.pay_to_bic ? ` (BIC ${bi.pay_to_bic})` : ''}, before {formatDateTz(t.pay_deadline)}.</p>
             <p>You receive <b>{crypto8(bi.receive_amount, t.asset)}</b> on {bi.receive_network} at <span className="break-all font-mono">{bi.receive_address}</span>.</p>
             {t.status === 'escrow_funded' && trade ? (
               <div className="flex flex-wrap items-end gap-2">
