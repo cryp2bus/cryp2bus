@@ -59,7 +59,15 @@ function CreateOrder({ accounts, onDone }) {
   const [f, setF] = useState({ asset: 'USDT', network: 'Ethereum (ERC-20)', amount: '', fiat: 'EUR', rate: '', account: '', payHours: 24, validHours: 72, note: '' });
   const { error, pending, run } = useRpc(onDone);
   const set = (k) => (e) => {
-    setF({ ...f, [k]: e.target.value });
+    const value = e.target.value;
+    if (k === 'fiat' && value !== f.fiat) {
+      const hadRate = Boolean(f.rate);
+      setF({ ...f, fiat: value, rate: '' });
+      setUnitHint(hadRate ? 'The currency changed to ' + value + '. Enter the price per ' + f.asset + ' in ' + value + ' again.' : '');
+      if (fieldErrors.rate) setFieldErrors((prev) => ({ ...prev, rate: '' }));
+      return;
+    }
+    setF({ ...f, [k]: value });
     if (fieldErrors[k]) setFieldErrors((prev) => ({ ...prev, [k]: validateField(k, e.target.value) }));
   };
   const validateField = (k, value) => {
@@ -77,6 +85,8 @@ function CreateOrder({ accounts, onDone }) {
   // V10: validation errors sit next to their field, and the first invalid field gets focus.
   const [fieldErrors, setFieldErrors] = useState({});
   const formRef = useRef(null);
+  // V05: changing the crypto clears amount and price; changing the fiat currency clears the price.
+  const [unitHint, setUnitHint] = useState('');
   const networks = networksFor(f.asset, NETWORKS);
   const amountN = parseDecimal(f.amount);
   const rateN = parseDecimal(f.rate);
@@ -105,12 +115,17 @@ function CreateOrder({ accounts, onDone }) {
         <Field id="o-asset" label="Crypto"><SelectInput id="o-asset" value={f.asset} onChange={(e) => {
           const asset = e.target.value;
           const allowed = networksFor(asset, NETWORKS);
-          setF({ ...f, asset, network: allowed.includes(f.network) ? f.network : allowed[0] });
+          if (asset === f.asset) return;
+          const had = Boolean(f.amount || f.rate);
+          setF({ ...f, asset, network: allowed.includes(f.network) ? f.network : allowed[0], amount: '', rate: '' });
+          setUnitHint(had ? 'The crypto changed to ' + asset + '. Enter the amount in ' + asset + ' and the price per ' + asset + ' again.' : '');
+          setFieldErrors((prev) => ({ ...prev, amount: '', rate: '' }));
         }}>{CRYPTO.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-network" label="Network"><SelectInput id="o-network" value={f.network} onChange={set('network')}>{networks.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-amount" label="Amount" error={fieldErrors.amount}><TextInput id="o-amount" inputMode="decimal" required error={fieldErrors.amount} value={f.amount} onChange={set('amount')} /></Field>
         <Field id="o-fiat" label="Paid in"><SelectInput id="o-fiat" value={f.fiat} onChange={set('fiat')}>{FIAT.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
         <Field id="o-rate" label={`Price per ${f.asset} in ${f.fiat}`} error={fieldErrors.rate}><TextInput id="o-rate" inputMode="decimal" required error={fieldErrors.rate} value={f.rate} onChange={set('rate')} /></Field>
+        {unitHint ? <p className="text-xs text-amber-600 sm:col-span-2" role="status" data-testid="order-unit-hint">{unitHint}</p> : null}
         {amountN > 0 && rateN > 0 ? (
           <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="order-preview">
             {crypto8(amountN, f.asset)} × {priceFmt(rateN)} {f.fiat} = {money(roundHalfUp(amountN * rateN, 2), f.fiat)} before fees. Use a dot or a comma for decimals.
