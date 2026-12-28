@@ -1,4 +1,5 @@
 import { roundHalfUp } from './numbers.js';
+import { exactValue, formatDecimalExact, hasAmount } from './exact.js';
 export const COMPANY_STATUS = {
   none: { label: 'Not started', tone: 'muted', summary: 'Add the company profile to start onboarding.' },
   draft: { label: 'Onboarding', tone: 'amber', summary: 'Complete the company profile and upload the documents, then submit for review.' },
@@ -132,15 +133,33 @@ export function fiatAmount(n, cur) {
   return `${v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 8 })} ${cur}`;
 }
 
-/** Price with enough digits to reproduce the calculated amounts (up to 8 decimals). */
+/** Price with enough digits to reproduce the calculated amounts (up to 10 decimals, the precision of quote_price). */
 export function priceFmt(n) {
-  if (n === null || n === undefined) return '—';
-  return Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+  if (!hasAmount(n)) return '—';
+  const f = formatDecimalExact(n, { minFrac: 2, maxFrac: 10 });
+  if (!f) return '—';
+  // A positive price must never be displayed as zero, even if it has more than 10 decimals.
+  if (f.zeroShown && f.positive) return String(n);
+  // A shortened value is marked, so a rounded price is not mistaken for the exact one.
+  return f.truncated ? `≈${f.text}` : f.text;
 }
 
 export function crypto8(n, asset) {
-  if (n === null || n === undefined) return '—';
-  return `${Number(n).toLocaleString('en-GB', { maximumFractionDigits: 8 })} ${asset}`;
+  if (!hasAmount(n)) return '—';
+  const f = formatDecimalExact(n, { minFrac: 0, maxFrac: 8 });
+  if (!f) return '—';
+  return `${f.text} ${asset}`;
+}
+
+/** Crypto amount of a request row, using the exact decimal text when the query returned it (QA V54). */
+export function cryptoExact(row, column, asset) {
+  return crypto8(exactValue(row, column), asset);
+}
+
+/** Fee of a request row: 0 is shown as 0.00, only a missing fee is a dash (QA V55). */
+export function feeText(row, cur) {
+  const v = exactValue(row, 'quote_fee_amount');
+  return hasAmount(v) ? money(v, cur) : '—';
 }
 
 export function beneficiaryLine(b) {
@@ -171,8 +190,10 @@ export const CSV_HEADER = ['Reference', 'Created (UTC)', 'Type', 'Status', 'Cryp
   'Client price', 'Crypto amount', 'Fiat amount', 'Fee', 'Total fiat', 'Beneficiary', 'Destination', 'Network', 'Invoice no.', 'Transaction reference', 'Executed (UTC)'];
 
 export function csvRow(r, company) {
-  return [r.ref, r.created_at, REQUEST_KINDS[r.kind]?.label ?? r.kind, r.status, r.asset, r.fiat, r.amount, r.amount_unit === 'asset' ? r.asset : r.fiat,
-    r.quote_rate, r.quote_fee_pct, r.quote_spread_pct, r.quote_price, r.quote_asset_amount, r.quote_fiat_amount, r.quote_fee_amount, r.quote_total_fiat,
+  // Exact decimal text when the query returned it (QA V54); a missing fee stays empty, a zero fee stays 0.
+  const x = (c) => { const v = exactValue(r, c); return v === null || v === undefined ? '' : v; };
+  return [r.ref, r.created_at, REQUEST_KINDS[r.kind]?.label ?? r.kind, r.status, r.asset, r.fiat, x('amount'), r.amount_unit === 'asset' ? r.asset : r.fiat,
+    x('quote_rate'), r.quote_fee_pct, r.quote_spread_pct, x('quote_price'), x('quote_asset_amount'), x('quote_fiat_amount'), x('quote_fee_amount'), x('quote_total_fiat'),
     r.beneficiary, r.destination, r.network, r.invoice_number, r.tx_reference, r.confirmed_at, ...(company !== undefined ? [company] : [])];
 }
 

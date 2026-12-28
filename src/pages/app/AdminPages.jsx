@@ -12,6 +12,7 @@ import {
   csvRow, downloadCsv, formatAmount, formatDate, money, pairLabel, priceFmt, adminLabel, quoteLines, quoteMode, quoteNumbers,
 } from '@/lib/c2b/config';
 import { parseDecimal } from '@/lib/c2b/numbers';
+import { exactSelect } from '@/lib/c2b/exact';
 import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { HistoryTable, useHistoryFilter, useHistoryRows } from '@/pages/app/ClientMoney';
 import { KybProviderCard, ScreeningPanel } from '@/components/app/CompliancePanels';
@@ -792,7 +793,7 @@ export function AdminFees() {
 
 export function AdminHistory() {
   const filter = useHistoryFilter();
-  const list = useHistoryRows(filter, '*, c2b_companies(legal_name)', 2000);
+  const list = useHistoryRows(filter, exactSelect('*, c2b_companies(legal_name)'), 2000);
   const canExport = list.fresh && Boolean(list.data?.length);
   const exportCsv = () => { if (canExport) downloadCsv(`cryp2bus-all-operations-${new Date().toISOString().slice(0, 10)}.csv`, [...CSV_HEADER, 'Company'],
     list.data.map((r) => csvRow(r, r.c2b_companies?.legal_name ?? ''))); };

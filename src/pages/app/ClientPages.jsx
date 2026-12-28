@@ -12,6 +12,7 @@ import {
   COMPANY_STATUS, KYB_DOCUMENTS, REQUEST_KINDS, REQUEST_STATUS, REQUIRED_DOC_IDS,
   canDo, formatAmount, formatDate, money, pairLabel,
 } from '@/lib/c2b/config';
+import { exactSelect } from '@/lib/c2b/exact';
 import { ALLOWED_MIME, errorText, kickNotify, KYB_BUCKET, MAX_FILE_BYTES, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
 
@@ -32,14 +33,14 @@ export function useCompany() {
 
 export function useRequests(limit) {
   return useLoad(async () => {
-    let q = supabase.from('c2b_requests').select('*').order('created_at', { ascending: false });
+    let q = supabase.from('c2b_requests').select(exactSelect('*')).order('created_at', { ascending: false });
     if (limit) q = q.limit(limit);
     return must(await q);
   });
 }
 
 /** Onboarding progress for the client: what is done and what is left before the first request. */
-function OnboardingProgress({ company, documents }) {
+function OnboardingProgress({ company, documents, role = null }) {
   const auth = useAppAuth();
   const extra = useLoad(async () => {
     if (!company) return { beneficiaries: [], requests: 0 };
@@ -48,6 +49,8 @@ function OnboardingProgress({ company, documents }) {
     return { beneficiaries, requests: count ?? 0 };
   }, [company?.id]);
   const status = company?.status ?? 'none';
+  // V64: a Viewer must not be offered the new request form from the First request step.
+  const canTrade = canDo(role, 'trade');
   if (extra.loading && !extra.data) return <Card title="Onboarding progress"><Loading /></Card>;
   const docsDone = REQUIRED_DOC_IDS.every((id) => documents.some((d) => d.doc_type === id));
   const bens = extra.data?.beneficiaries ?? [];
@@ -65,7 +68,8 @@ function OnboardingProgress({ company, documents }) {
     { id: 'beneficiary', label: 'Wallet or bank account', done: benApproved,
       hint: benPending ? 'Waiting for our review.' : 'Add the wallet or IBAN you will use.', to: '/app/beneficiaries' },
     { id: 'request', label: 'First request', done: (extra.data?.requests ?? 0) > 0,
-      hint: status === 'approved' ? 'Ask for a quote.' : 'Available after approval.', to: status === 'approved' ? '/app/requests?new=1' : null },
+      hint: status !== 'approved' ? 'Available after approval.' : canTrade ? 'Ask for a quote.' : 'Read-only access: a company admin or trader sends requests.',
+      to: status === 'approved' && canTrade ? '/app/requests?new=1' : status === 'approved' ? '/app/requests' : null },
   ];
   const done = steps.filter((x) => x.done).length;
   const next = steps.find((x) => !x.done);
@@ -109,7 +113,7 @@ export function ClientOverview() {
         action={<Badge meta={COMPANY_STATUS[status]} className="self-start sm:self-auto" />}
       />
       {!company && c.data.invites.length ? <InvitesCard invites={c.data.invites} onDone={c.reload} /> : null}
-      <OnboardingProgress company={company} documents={documents} />
+      <OnboardingProgress company={company} documents={documents} role={c.data.role} />
       {status === 'rejected' && company.review_reason ? (
         <Notice tone="red"><span className="font-semibold">Reviewer comment:</span> {company.review_reason}</Notice>
       ) : null}
