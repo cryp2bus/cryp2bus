@@ -10,9 +10,19 @@ import {
   canDo, crypto8, downloadJson, formatAmount, formatDate, money, pairLabel, priceFmt,
 } from '@/lib/c2b/config';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
-import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
+import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
 import { ScreeningPanel } from '@/components/app/CompliancePanels';
+
+/** Opens a private file through a short-lived signed URL (same behaviour as the request list). */
+async function openSignedInvoice(path) {
+  const win = window.open('', '_blank');
+  if (win) win.opener = null;
+  const { data, error } = await supabase.storage.from(INVOICE_BUCKET).createSignedUrl(path, 60);
+  if (error) { win?.close(); throw error; }
+  if (win) win.location.href = data.signedUrl;
+  else window.location.href = data.signedUrl;
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -469,6 +479,7 @@ function DisputeAdmin({ disputes, me, own, admins, onDone }) {
 
 export function RequestDetail({ admin = false }) {
   const { id } = useParams();
+  const [invoiceError, setInvoiceError] = useState('');
   const auth = useAppAuth();
   const d = useLoad(async () => {
     const request = must(await supabase.from('c2b_requests').select(admin ? '*, c2b_companies(legal_name)' : '*').eq('id', id).maybeSingle());
@@ -503,6 +514,22 @@ export function RequestDetail({ admin = false }) {
       <Card title="Deal">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-muted-foreground">{REQUEST_KINDS[r.kind].destination}</dt><dd className="break-all">{r.beneficiary} · {r.destination}{r.network ? ` (${r.network})` : ''}</dd></div>
+          {r.invoice_path || r.invoice_number ? (
+            <div data-testid="request-invoice">
+              <dt className="text-xs text-muted-foreground">Invoice</dt>
+              <dd className="break-all">
+                {r.invoice_number ? <span>No. {r.invoice_number}</span> : <span>{r.invoice_name || '—'}</span>}
+                {r.invoice_date ? <span> · {r.invoice_date}</span> : null}
+                {r.invoice_path ? <>
+                  {' · '}
+                  <button type="button" className="text-electric hover:underline" onClick={() => { setInvoiceError(''); openSignedInvoice(r.invoice_path).catch((e) => setInvoiceError(errorText(e) || 'Could not open the invoice.')); }}>
+                    Open invoice{r.invoice_name ? ` (${r.invoice_name})` : ''}
+                  </button>
+                </> : null}
+                {invoiceError ? <p className="mt-1 text-xs text-destructive" role="alert">{invoiceError}</p> : null}
+              </dd>
+            </div>
+          ) : null}
           {r.quote_total_fiat ? <div><dt className="text-xs text-muted-foreground">Quote</dt><dd>{money(r.quote_total_fiat, r.fiat)} · {crypto8(r.quote_asset_amount, r.asset)} · fee {money(r.quote_fee_amount, r.fiat)}</dd></div> : null}
           {r.quote_price ? <div><dt className="text-xs text-muted-foreground">Quote terms</dt><dd data-testid="quote-terms">Client price {priceFmt(r.quote_price)} {r.fiat} per {r.asset} · base rate {priceFmt(r.quote_rate)} · spread {Number(r.quote_spread_pct)}% · fee {Number(r.quote_fee_pct)}%{r.quote_valid_until ? ` · valid until ${formatDate(r.quote_valid_until)}` : ''}</dd></div> : null}
           {r.status === 'executed' ? <div><dt className="text-xs text-muted-foreground">Executed</dt><dd className="break-all">{formatDate(r.confirmed_at)} · Ref {r.tx_reference}</dd></div> : null}
