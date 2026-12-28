@@ -50,6 +50,7 @@ export default function LeadForm({ source = 'website', defaultInterest = '', ini
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaMsg, setCaptchaMsg] = useState('');
   const [captchaExpired, setCaptchaExpired] = useState(false);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
   const formRef = useRef(null);
   const captcha = useRef(null); // idle | sending | done | error
   const doneRef = useRef(null);
@@ -167,13 +168,13 @@ export default function LeadForm({ source = 'website', defaultInterest = '', ini
         </span>
       </label>
 
-      <Turnstile ref={captcha} action="lead" onToken={(t) => { setCaptchaToken(t); if (t) setCaptchaExpired(false); }} onExpired={() => setCaptchaExpired(true)} />
+      <Turnstile ref={captcha} action="lead" onToken={(t) => { setCaptchaToken(t); if (t) setCaptchaExpired(false); }} onExpired={() => setCaptchaExpired(true)} onFailed={setCaptchaFailed} />
       {CAPTCHA_ENABLED && !captchaToken && status !== 'sending' ? (
         <p className="text-xs text-muted-foreground" role="status" data-testid="captcha-wait">
-          {captchaExpired ? 'The anti-bot check expired. ' : 'Waiting for the anti-bot check to finish. '}
+          {captchaFailed ? 'The anti-bot check did not load. Check your connection or disable blockers for this site, then reload the page to try again. ' : captchaExpired ? 'The anti-bot check expired. ' : 'Waiting for the anti-bot check to finish. '}
           {captchaExpired ? (
             <button type="button" className="text-electric underline" onClick={() => { captcha.current?.reset(); setCaptchaExpired(false); }}>Run the check again</button>
-          ) : 'The submit button turns on when it is done.'}
+          ) : captchaFailed ? null : 'The submit button turns on when it is done.'}
         </p>
       ) : null}
 

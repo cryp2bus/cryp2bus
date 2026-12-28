@@ -18,7 +18,8 @@ export async function submitLead({
   consent = true,
   extra = {},
 }) {
-  const webhookUrl = import.meta.env.VITE_LEADS_WEBHOOK_URL || DEFAULT_WEBHOOK;
+  const env = import.meta.env || {};
+  const webhookUrl = env.VITE_LEADS_WEBHOOK_URL || DEFAULT_WEBHOOK;
   if (!webhookUrl) {
     throw new Error('VITE_LEADS_WEBHOOK_URL is not configured');
   }
@@ -46,7 +47,7 @@ export async function submitLead({
     email: email?.trim() ?? '',
     phone: phone ? normalizePhone(phone) : '',
     consent,
-    project: import.meta.env.VITE_PROJECT_NAME || 'cryp2bus',
+    project: env.VITE_PROJECT_NAME || 'cryp2bus',
     source: source || detailParts.join(' | '),
     timestamp: new Date().toISOString(),
     ...(company?.trim() ? { company: company.trim() } : {}),
@@ -56,9 +57,10 @@ export async function submitLead({
     ...(captchaToken ? { captcha_token: captchaToken } : {}),
   };
 
-  // Readable POST. Server rejections (captcha, rate limit, validation) are reported to the visitor;
-  // only network failures fall back to the opaque no-cors POST kept for compatibility.
-  let response = null;
+  // Readable POST. Any answer that does not confirm acceptance is an error shown to the visitor (QA V62):
+  // HTTP errors (including 5xx, with or without a JSON body) and network failures. There is no automatic
+  // retry, so a rejected request is never sent twice and never reported as received.
+  let response;
   try {
     response = await fetch(webhookUrl, {
       method: 'POST',
@@ -67,29 +69,23 @@ export async function submitLead({
       body: JSON.stringify(payload),
     });
   } catch {
-    response = null;
+    throw new LeadRejected('We could not send your request. Check your connection and try again.');
   }
-  if (response) {
-    const text = await response.text();
-    let data = null;
-    try { data = JSON.parse(text); } catch { data = null; }
-    if (response.ok && (!data || !data.result || data.result === 'ok')) return true;
-    if (data && data.result === 'error') {
-      const messages = {
-        captcha: 'Please complete the anti-bot check and try again.',
-        rate_limited: 'Too many applications from this connection. Please try again later.',
-      };
-      throw new LeadRejected(messages[data.error] || 'We could not send your application.');
-    }
-    if ([400, 403, 413, 429].includes(response.status)) throw new LeadRejected('We could not send your application.');
+  const text = await response.text().catch(() => '');
+  let data = null;
+  try { data = JSON.parse(text); } catch { data = null; }
+  if (data && data.result === 'error') {
+    const messages = {
+      captcha: 'Please complete the anti-bot check and try again.',
+      rate_limited: 'Too many applications from this connection. Please try again later.',
+    };
+    throw new LeadRejected(messages[data.error] || 'We could not send your application.');
   }
-
-  await fetch(webhookUrl, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload),
-  });
-
+  if (!response.ok) {
+    if (response.status === 429) throw new LeadRejected('Too many applications from this connection. Please try again later.');
+    if (response.status >= 500) throw new LeadRejected('Our server could not accept your request right now. Your details are kept in the form: please try again in a minute.');
+    throw new LeadRejected('We could not send your application.');
+  }
+  if (data && data.result && data.result !== 'ok') throw new LeadRejected('We could not send your application.');
   return true;
 }

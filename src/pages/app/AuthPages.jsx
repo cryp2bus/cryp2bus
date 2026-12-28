@@ -84,10 +84,22 @@ export function Signup() {
   const [pending, setPending] = useState(false);
   const [captchaToken, setCaptchaToken] = useState('');
   const captcha = useRef(null);
+  const [checked, setChecked] = useState(false);
   if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
 
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const set = (key) => (e) => {
+    const value = e.target.value;
+    setForm((f) => ({ ...f, [key]: value }));
+    // V74: after the first check, compare the passwords again on every change of either field.
+    if (checked && (key === 'password' || key === 'confirm')) {
+      const password = key === 'password' ? value : form.password;
+      const confirm = key === 'confirm' ? value : form.confirm;
+      setErrors((x) => ({ ...x, confirm: password === confirm ? undefined : (x.confirm || 'The passwords do not match.') }));
+    }
+    if (errors[key] && key !== 'confirm' && key !== 'password') setErrors((x) => ({ ...x, [key]: undefined }));
+  };
   const submit = async (event) => {
+    setChecked(true);
     event.preventDefault();
     const next = {};
     if (!EMAIL_RE.test(form.email.trim())) next.email = 'Enter a valid work email.';
@@ -142,13 +154,18 @@ export function Signup() {
         </Field>
         <div className="space-y-1">
           <label className="flex items-start gap-3 text-sm leading-relaxed">
-            <Checkbox className="mt-0.5" checked={form.terms} onCheckedChange={(v) => setForm((f) => ({ ...f, terms: v === true }))} />
+            <Checkbox className="mt-0.5" checked={form.terms} aria-describedby={errors.terms ? 'terms-error' : undefined} aria-invalid={errors.terms ? true : undefined}
+              onCheckedChange={(v) => {
+                setForm((f) => ({ ...f, terms: v === true }));
+                // V73: ticking the box clears the consent error at once; other errors stay.
+                if (v === true) setErrors((x) => ({ ...x, terms: undefined }));
+              }} />
             <span>
               I act on behalf of a company, accept the <Link className="text-electric hover:underline" to="/legal/terms" target="_blank">Terms of Use</Link> and
               have read the <Link className="text-electric hover:underline" to="/legal/privacy" target="_blank">Privacy Notice</Link>.
             </span>
           </label>
-          {errors.terms ? <p className="text-sm text-destructive" role="alert">{errors.terms}</p> : null}
+          {errors.terms ? <p id="terms-error" className="text-sm text-destructive" role="alert">{errors.terms}</p> : null}
         </div>
         <Turnstile ref={captcha} action="signup" onToken={setCaptchaToken} />
         <Button type="submit" className="h-10 w-full font-semibold" disabled={pending || (CAPTCHA_ENABLED && !captchaToken)}>{pending ? 'Creating…' : 'Create account'}</Button>
@@ -191,12 +208,21 @@ export function ForgotPassword() {
   );
 }
 
+/** Error reported by Supabase in the URL fragment or query of a recovery link, e.g. otp_expired (QA V63). */
+function recoveryLinkError() {
+  if (typeof window === 'undefined') return '';
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(window.location.search);
+  return hash.get('error_code') || query.get('error_code') || hash.get('error') || query.get('error') || '';
+}
+
 export function ResetPassword() {
   const auth = useAppAuth();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  if (!auth.loading && !auth.user) {
+  const [linkError] = useState(recoveryLinkError);
+  if (linkError || (!auth.loading && !auth.user)) {
     return (
       <AuthFrame title="Link expired" subtitle="Request a new password reset link.">
         <Button asChild className="w-full"><Link to="/app/forgot-password">Request a new link</Link></Button>

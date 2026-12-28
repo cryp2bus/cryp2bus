@@ -24,7 +24,7 @@ function loadScript() {
   return scriptPromise;
 }
 
-const Turnstile = forwardRef(function Turnstile({ onToken, onExpired, action = 'form' }, ref) {
+const Turnstile = forwardRef(function Turnstile({ onToken, onExpired, onFailed, action = 'form' }, ref) {
   const box = useRef(null);
   const widgetId = useRef(null);
   const [failed, setFailed] = useState(false);
@@ -45,12 +45,13 @@ const Turnstile = forwardRef(function Turnstile({ onToken, onExpired, action = '
         widgetId.current = window.turnstile.render(box.current, {
           sitekey: TURNSTILE_SITE_KEY,
           action,
-          callback: (token) => onToken?.(token),
+          // V72: a successful check clears an earlier load error.
+          callback: (token) => { setFailed(false); onFailed?.(false); onToken?.(token); },
           'expired-callback': () => { onToken?.(''); onExpired?.(); },
-          'error-callback': () => { onToken?.(''); setFailed(true); },
+          'error-callback': () => { onToken?.(''); setFailed(true); onFailed?.(true); },
         });
       })
-      .catch(() => setFailed(true));
+      .catch(() => { setFailed(true); onFailed?.(true); });
     return () => {
       cancelled = true;
       if (window.turnstile && widgetId.current !== null) {
