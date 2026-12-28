@@ -59,7 +59,7 @@ export default function InvoicePayments() {
         <div className="glass rounded-2xl p-8 text-center">
           <Button
             size="lg"
-            className="bg-electric text-graphite font-semibold"
+            className="max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2 bg-electric text-graphite font-semibold"
             onClick={() =>
               openLeadModal({
                 source: 'invoice-apply',

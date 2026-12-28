@@ -19,7 +19,7 @@ export default function WhoCanApplySection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-12">
           <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Markets</div>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold break-words">
             Built for businesses worldwide
           </h2>
           <p className="mt-4 text-sm text-muted-foreground">
@@ -27,9 +27,9 @@ export default function WhoCanApplySection() {
             cost-effective, and more flexible.
           </p>
         </div>
-        <div className="grid md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {ITEMS.map((i) => (
-            <div key={i.title} className="glass rounded-2xl p-6">
+            <div key={i.title} className="glass min-w-0 rounded-2xl p-6">
               <h3 className="font-display text-lg font-semibold mb-2">{i.title}</h3>
               <p className="text-sm text-muted-foreground leading-relaxed">{i.text}</p>
             </div>

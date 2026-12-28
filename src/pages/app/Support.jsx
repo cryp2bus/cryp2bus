@@ -96,9 +96,9 @@ function TicketList({ rows, selected, onSelect, admin }) {
         <li key={t.id}>
           <button type="button" onClick={() => onSelect(t.id)}
             className={cn('flex w-full flex-wrap items-center justify-between gap-2 py-3 text-left hover:text-electric', selected === t.id && 'text-electric')}>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">{t.subject}</span>
-              <span className="block truncate text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 basis-40">
+              <span className="block break-words text-sm font-medium">{t.subject}</span>
+              <span className="block break-words text-xs text-muted-foreground">
                 {[t.ref, admin ? t.company?.legal_name : null, SUPPORT_TOPICS[t.topic], formatDate(t.last_message_at),
                   admin && t.status !== 'resolved' && t.last_side === 'client' ? 'waiting for our reply' : null,
                   !admin && t.status !== 'resolved' && t.last_side === 'operator' ? 'new reply from our team' : null].filter(Boolean).join(' · ')}
@@ -201,8 +201,8 @@ export function ClientSupport() {
       ) : (
         <>
           {creating ? <NewTicket requests={d.data.requests} onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); select(id); d.reload(); }} /> : null}
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <Card title={'Your requests (' + rows.length + ')'}>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <Card title={'Your requests (' + rows.length + ')'} className="min-w-0">
               <TicketList rows={rows} selected={selected} onSelect={select} />
             </Card>
             {ticket ? (
@@ -297,7 +297,7 @@ export function AdminSupport() {
         <StatusTabs value={status} counts={counts} onChange={setStatus} />
         <TextInput id="support-search" aria-label="Search support requests" placeholder="Search reference, subject, company…" className="ml-auto w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Card title={'Requests (' + rows.length + ')'}>
           {list.loading && !list.data ? <Loading /> : list.error ? <FormError message={errorText(list.error)} /> : <TicketList rows={rows} selected={selected} onSelect={select} admin />}
         </Card>

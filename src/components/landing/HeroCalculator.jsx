@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inspectAmount, recognizedText, stepCents, nbspUnit } from "@/lib/c2b/numbers";
 import { ArrowRight, Calculator, FileText, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -54,16 +54,23 @@ export default function HeroCalculator() {
 
   const feeRate = 0.005;
   const received = rate && !payBlocked ? (payAmount * (1 - feeRate)) / rate.value : null;
+  // V70: announce the new estimate once the input has paused, without moving focus.
+  const estimateText = received != null ? (received > 0 && received < 0.000001 ? `less than 0.000001 ${asset}` : `${received.toFixed(6)} ${asset}`) : "";
+  const [estimateAnnouncement, setEstimateAnnouncement] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setEstimateAnnouncement(estimateText ? `Illustrative estimate: ${estimateText}` : ""), 800);
+    return () => clearTimeout(t);
+  }, [estimateText]);
 
   return (
-    <div className="glass rounded-2xl p-5 sm:p-6 w-full max-w-md">
-      <div className="grid grid-cols-2 gap-2 p-1 bg-secondary/60 rounded-xl mb-5">
+    <div className="glass min-w-0 rounded-2xl p-3 sm:p-6 w-full max-w-md [container-type:inline-size]">
+      <div className="flex flex-wrap gap-2 p-1 bg-secondary/60 rounded-xl mb-5">
         <button type="button" aria-pressed={mode === "crypto"} onClick={() => setMode("crypto")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-colors ${mode === "crypto" ? "bg-electric text-graphite" : "text-muted-foreground"}`}>
+          className={`flex flex-1 basis-36 items-center justify-center gap-2 px-2 py-2.5 text-center rounded-lg text-sm font-medium transition-colors ${mode === "crypto" ? "bg-electric text-graphite" : "text-muted-foreground"}`}>
           <Calculator className="h-4 w-4" /> I Need Crypto
         </button>
         <button type="button" aria-pressed={mode === "invoice"} onClick={() => setMode("invoice")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-colors ${mode === "invoice" ? "bg-electric text-graphite" : "text-muted-foreground"}`}>
+          className={`flex flex-1 basis-36 items-center justify-center gap-2 px-2 py-2.5 text-center rounded-lg text-sm font-medium transition-colors ${mode === "invoice" ? "bg-electric text-graphite" : "text-muted-foreground"}`}>
           <FileText className="h-4 w-4" /> I Need to Pay an Invoice
         </button>
       </div>
@@ -72,7 +79,7 @@ export default function HeroCalculator() {
         <div className="space-y-4">
           <div>
             <label htmlFor="calc-pay-amount" className="text-xs text-muted-foreground mb-1.5 block">You Pay</label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input id="calc-pay-amount" type="text" inputMode="decimal" aria-label="You Pay: Amount" value={payText}
                 onChange={(e) => { setPayText(e.target.value); setPayBlurred(false); }}
                 onBlur={() => setPayBlurred(true)}
@@ -85,7 +92,7 @@ export default function HeroCalculator() {
                 }}
                 aria-invalid={payError ? true : undefined}
                 aria-describedby="calc-pay-hint"
-                className="min-w-0 flex-1 bg-background border border-border rounded-lg px-3 py-2.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-electric" />
+                className="min-w-[6ch] flex-1 basis-24 bg-background border border-border rounded-lg px-3 py-2.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-electric" />
               <select aria-label="You Pay: Currency" value={payCurrency} onChange={(e) => setPayCurrency(e.target.value)}
                 className="bg-background border border-border rounded-lg px-3 py-2.5 text-base font-medium focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric">
                 {FIAT.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -114,7 +121,8 @@ export default function HeroCalculator() {
             <Row label="Service fee (from)" value="0.5%" />
             <div className="flex flex-wrap items-center justify-between gap-x-3 pt-2">
               <span className="text-sm text-muted-foreground">Illustrative estimate</span>
-              <span className="whitespace-nowrap font-mono text-lg font-semibold text-electric">{received != null ? (received > 0 && received < 0.000001 ? `< 0.000001\u00a0${asset}` : `${received.toFixed(6)}\u00a0${asset}`) : "—"}</span>
+              <span className="max-w-full font-mono text-lg font-semibold text-electric [font-size:min(1.125rem,11cqi)] [overflow-wrap:anywhere]">{received != null ? (received > 0 && received < 0.000001 ? `< 0.000001\u00a0${asset}` : `${received.toFixed(6)}\u00a0${asset}`) : "—"}</span>
+            <span className="sr-only" role="status" aria-live="polite" data-testid="calc-estimate-status">{estimateAnnouncement}</span>
             </div>
           </div>
           <Button onClick={() => openLeadModal({ source: "calculator-quote", interest: "buy-sell", summary: [
@@ -122,7 +130,7 @@ export default function HeroCalculator() {
               ["You pay", payInfo.status === "ok" ? `${recognizedText(payInfo.value)} ${payCurrency}` : "—"],
               ["You receive", asset],
               ["Illustrative estimate", received != null && received > 0 ? (received < 0.000001 ? `< 0.000001 ${asset}` : `${received.toFixed(6)} ${asset}`) : "—"],
-            ] })} className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply to get a quote <ArrowRight className="h-4 w-4 ml-1" /></Button>
+            ] })} className="h-auto min-h-9 w-full whitespace-normal py-2 bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply to get a quote <ArrowRight className="h-4 w-4 ml-1" /></Button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -161,7 +169,7 @@ export default function HeroCalculator() {
               ["Payment currency", invoice.pay],
               ["Settlement method", invoice.method],
             ] });
-          }} className="w-full bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply for invoice settlement <ArrowRight className="h-4 w-4 ml-1" /></Button>
+          }} className="h-auto min-h-9 w-full whitespace-normal py-2 bg-electric hover:bg-electric/90 text-graphite font-semibold">Apply for invoice settlement <ArrowRight className="h-4 w-4 ml-1" /></Button>
         </div>
       )}
 
@@ -177,12 +185,12 @@ export default function HeroCalculator() {
 
 function Row({ label, value, note }) {
   return (
-    <div className="flex items-center justify-between">
-      <div>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="min-w-0">
         <span className="text-sm text-muted-foreground">{label}</span>
         {note && <span className="block text-[10px] text-muted-foreground">{note}</span>}
       </div>
-      <span className="whitespace-nowrap font-mono text-sm">{nbspUnit(value)}</span>
+      <span className="max-w-full font-mono text-sm [font-size:min(0.875rem,10cqi)] [overflow-wrap:anywhere]">{nbspUnit(value)}</span>
     </div>
   );
 }

@@ -21,7 +21,7 @@ export function AppLogo({ to = '/app' }) {
 export function AppFooter() {
   return (
     <footer className="px-4 py-6 text-center text-xs text-muted-foreground space-y-2">
-      <p className="space-x-3">
+      <p className="flex flex-wrap justify-center gap-x-3 gap-y-1">
         <a className="text-electric hover:underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         <Link className="hover:text-foreground" to="/legal/privacy">Privacy</Link>
         <Link className="hover:text-foreground" to="/legal/terms">Terms</Link>
@@ -53,7 +53,7 @@ export function Card({ title, action, children, className }) {
   return (
     <section className={cn('glass rounded-2xl p-5 sm:p-6', className)}>
       {title || action ? (
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           {title ? <h2 className="font-display text-lg font-semibold">{title}</h2> : <span />}
           {action}
         </div>
@@ -97,7 +97,7 @@ export function AuthFrame({ title, subtitle, children, footer }) {
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-electric">Client cabinet</p>
           <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">{title}</h1>
           {subtitle ? <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{subtitle}</p> : null}
-          <div className="glass rounded-2xl p-6 sm:p-8 mt-6">{children}</div>
+          <div className="glass min-w-0 rounded-2xl p-4 sm:p-8 mt-6">{children}</div>
           {footer ? <div className="mt-5 text-sm text-muted-foreground">{footer}</div> : null}
         </div>
       </main>

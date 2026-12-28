@@ -10,8 +10,8 @@ export default function HeroSection() {
     <section className="relative overflow-hidden">
       <div className="absolute inset-0 bg-grid opacity-30 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 pb-14 sm:pt-16 sm:pb-20 lg:pt-24 lg:pb-28">
-        <div className="grid lg:grid-cols-2 gap-8 sm:gap-12 lg:gap-16 items-center">
-          <div className="animate-fade-up">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 sm:gap-12 lg:gap-16 items-center">
+          <div className="animate-fade-up min-w-0">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-card/60 text-xs text-muted-foreground mb-5 sm:mb-6">
               <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse-live" />
               Cryp2bus — Crypto for Business
@@ -31,18 +31,16 @@ export default function HeroSection() {
             <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
               <Button
                 size="lg"
-                className="w-full sm:w-auto max-w-full whitespace-normal bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
+                className="w-full sm:w-auto max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2 bg-electric hover:bg-electric/90 text-graphite font-semibold glow-electric"
                 onClick={() =>
                   openLeadModal({ source: 'hero-apply' })
                 }
               >
                 Apply for our services now
               </Button>
-              <Link to="/how-it-works" className="w-full sm:w-auto">
-                <Button size="lg" variant="outline" className="w-full max-w-full whitespace-normal">
-                  How It Works
-                </Button>
-              </Link>
+              <Button asChild size="lg" variant="outline" className="w-full sm:w-auto max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2">
+                <Link to="/how-it-works">How It Works</Link>
+              </Button>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
               <span>Service fee from <span className="font-mono text-foreground font-semibold">0.5%</span></span>
@@ -50,7 +48,7 @@ export default function HeroSection() {
             </div>
           </div>
           <div
-            className="animate-fade-up flex justify-center lg:justify-end"
+            className="animate-fade-up flex min-w-0 justify-center lg:justify-end"
             style={{ animationDelay: '0.1s' }}
           >
             <HeroCalculator />

@@ -219,6 +219,9 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply, onRead }) {
   ].filter(([, v]) => v) : [];
   return (
     <div className="mt-2 space-y-2" data-testid="invoice-ocr">
+      <p className="sr-only" role="status" aria-live="polite" data-testid="invoice-ocr-status">
+        {state.busy ? 'Reading the invoice…' : x ? `Invoice read. ${rows.length ? `${rows.length} value${rows.length === 1 ? '' : 's'} suggested.` : 'No values could be read.'}` : ''}
+      </p>
       {!x ? (
         <Button type="button" size="sm" variant="outline" disabled={state.busy} onClick={read} data-testid="invoice-ocr-read">
           {state.busy ? 'Reading invoice…' : 'Read invoice automatically'}
@@ -690,6 +693,20 @@ export function ClientRequests() {
   useCancelledElsewhere((id) => { setCancelledIds((prev) => new Set(prev).add(id)); reloadRef.current(); });
   // V52: History and the list re-evaluate expiry exactly at quote_valid_until.
   const now = useNow(5000, (r.data ?? []).filter((x) => x.status === 'quoted').map((x) => x.quote_valid_until));
+  // V70: announce status changes of requests once, compared with the previous successful load; the first load is silent.
+  const seenStatuses = useRef(null);
+  const [statusAnnouncement, setStatusAnnouncement] = useState('');
+  useEffect(() => {
+    if (!r.data || r.error) return;
+    const label = (x) => (quoteExpired(x, Date.now()) ? 'Expired' : REQUEST_STATUS[x.status]?.label ?? x.status);
+    const current = new Map(r.data.map((x) => [x.id, label(x)]));
+    const prev = seenStatuses.current;
+    seenStatuses.current = current;
+    if (!prev) return;
+    const changes = r.data.filter((x) => prev.has(x.id) && prev.get(x.id) !== current.get(x.id))
+      .map((x) => `${x.ref} is now ${current.get(x.id)}`);
+    if (changes.length) setStatusAnnouncement(changes.join('. ') + '.');
+  }, [r.data, r.error, now]);
   const quotes = (r.data ?? []).filter((x) => x.status === 'quoted');
   const others = (r.data ?? []).filter((x) => x.status !== 'quoted');
   const cancel = async (req) => {
@@ -715,6 +732,7 @@ export function ClientRequests() {
       ) : null}
       {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} roleKnown={roleKnown} cancelledElsewhere={cancelledIds.has(q.id)} onDone={r.reload} />)}
       {approved ? <RatesCard /> : null}
+      <p className="sr-only" role="status" aria-live="polite" data-testid="requests-status-live">{statusAnnouncement}</p>
       <Card title="Latest requests" action={<Button asChild size="sm" variant="ghost"><Link to="/app/history">Full history</Link></Button>}>
         {r.error && !r.data ? (
           <div className="space-y-2" data-testid="latest-requests-error">
