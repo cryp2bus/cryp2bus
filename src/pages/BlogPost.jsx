@@ -1,11 +1,10 @@
 import { Link, useParams } from 'react-router-dom';
-import { marked } from 'marked';
 import { Button } from '@/components/ui/button';
 import SeoHead from '@/components/blog/SeoHead';
 import BlogHeroBand from '@/components/blog/BlogHeroBand';
 import ArticleConsultBanner from '@/components/blog/ArticleConsultBanner';
 import BlogReadMore from '@/components/blog/BlogReadMore';
-import BackToTop from '@/components/blog/BackToTop';
+import BackToTop, { BLOG_PAGE_TITLE_ID } from '@/components/blog/BackToTop';
 import PageNotFound from '@/lib/PageNotFound';
 import { useLeadModal } from '@/components/LeadModal';
 import {
@@ -15,12 +14,11 @@ import {
   splitBodyForBanner,
 } from '@/lib/blog';
 import { buildArticleJsonLd, canonicalBlogUrl } from '@/lib/blog-seo';
-
-marked.setOptions({ gfm: true, breaks: false });
+import { renderBlogMarkdown } from '@/lib/blog-markdown';
 
 function ArticleBody({ markdown }) {
   if (!markdown) return null;
-  const html = marked.parse(markdown);
+  const html = renderBlogMarkdown(markdown, /** @type {any} */ (import.meta).env.BASE_URL);
   return (
     <div
       className="blog-prose max-w-[70ch] leading-relaxed text-foreground/90
@@ -34,7 +32,10 @@ function ArticleBody({ markdown }) {
         [&_table]:w-full [&_table]:text-sm [&_table]:border-collapse [&_table]:my-8
         [&_th]:border [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:bg-secondary/40
         [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2
-        [&_pre]:overflow-x-auto [&_pre]:my-6 [&_code]:text-sm"
+        [&_pre]:overflow-x-auto [&_pre]:my-6 [&_code]:text-sm
+        [&_.blog-table-scroll]:my-8 [&_.blog-table-scroll]:max-w-full [&_.blog-table-scroll]:overflow-x-auto [&_.blog-table-scroll]:overscroll-x-contain
+        [&_.blog-table-scroll:focus-visible]:outline [&_.blog-table-scroll:focus-visible]:outline-2 [&_.blog-table-scroll:focus-visible]:outline-electric
+        [&_.blog-table-scroll_table]:my-0"
       // Prerender + CMS content is author-controlled MDX from this repo.
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -62,7 +63,7 @@ export default function BlogPost() {
         image={post.coverImage}
         jsonLd={jsonLd}
       />
-      <BlogHeroBand kicker={post.category} title={post.title} />
+      <BlogHeroBand kicker={post.category} title={post.title} titleId={BLOG_PAGE_TITLE_ID} />
       <article className="relative overflow-x-hidden py-12 lg:py-16">
         <div className="mx-auto max-w-[760px] px-4 sm:px-6 lg:px-8">
           <Link
@@ -110,8 +111,9 @@ export default function BlogPost() {
               Ready to settle business payments in crypto?
             </h2>
             <p className="text-muted-foreground mb-8">
-              Tell us about your invoices, corridors, and treasury needs. We will follow up on
-              opening a Cryptobus business account.
+              Leave your contact details: e-mail, phone, or WhatsApp or Telegram. Our team will
+              get back to you to discuss opening a Cryptobus business account, including your
+              invoices, payment corridors, and treasury needs.
             </p>
             <Button
               className="bg-electric hover:bg-electric/90 text-graphite font-semibold"

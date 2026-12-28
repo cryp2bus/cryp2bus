@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import SeoHead from '@/components/blog/SeoHead';
 import BlogHeroBand from '@/components/blog/BlogHeroBand';
-import BackToTop from '@/components/blog/BackToTop';
+import BackToTop, { BLOG_PAGE_TITLE_ID } from '@/components/blog/BackToTop';
 import { BLOG_CATEGORIES, getAllPosts, getPostsByCategory } from '@/lib/blog';
 import { canonicalBlogIndexUrl } from '@/lib/blog-seo';
 
@@ -29,9 +29,9 @@ export default function Blog() {
         canonical={canonicalBlogIndexUrl()}
         type="website"
       />
-      <BlogHeroBand kicker="Cryp2bus Editorial" title="Business crypto settlements" />
+      <BlogHeroBand kicker="Cryp2bus Editorial" title="Business crypto settlements" titleId={BLOG_PAGE_TITLE_ID} />
       <section className="relative py-12 lg:py-16">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 max-[1180px]:pr-20 sm:max-[1180px]:pr-20 lg:max-[1180px]:pr-20">
           <p className="text-lg text-muted-foreground max-w-2xl leading-relaxed">
             Practical English guides for companies that pay invoices, manage treasury, and
             settle cross-border in crypto — without investment hype.
