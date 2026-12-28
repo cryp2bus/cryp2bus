@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ExternalLink, FileText, Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CountryOptions, Field, SelectInput, TextInput } from '@/components/demo/Fields';
+import { CountryOptions, Field, SelectInput, TextArea, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import { TotpEnroll } from '@/pages/app/AuthPages';
@@ -142,7 +142,13 @@ const EMPTY_COMPANY = {
   legal_name: '', registration_number: '', country: '', registered_address: '', business_type: '', monthly_volume: '', contact_name: '', contact_phone: '',
 };
 
-function CompanyForm({ company, onSaved }) {
+const COMPANY_FIELD_LABELS = {
+  legal_name: 'Legal company name', registration_number: 'Registration number', country: 'Country of registration',
+  registered_address: 'Registered address', business_type: 'Business type', monthly_volume: 'Expected monthly volume',
+  contact_name: 'Contact person', contact_phone: 'Contact phone',
+};
+
+function CompanyForm({ company, onSaved, onDirtyChange }) {
   const [form, setForm] = useState(() => ({ ...EMPTY_COMPANY, ...(company ? Object.fromEntries(Object.keys(EMPTY_COMPANY).map((k) => [k, company[k] ?? ''])) : {}) }));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -151,6 +157,16 @@ function CompanyForm({ company, onSaved }) {
     setSaved(false);
     setForm((f) => ({ ...f, [key]: e.target.value }));
   };
+  const savedValues = { ...EMPTY_COMPANY, ...(company ? Object.fromEntries(Object.keys(EMPTY_COMPANY).map((k) => [k, company[k] ?? ''])) : {}) };
+  const dirtyFields = Object.keys(EMPTY_COMPANY).filter((k) => String(form[k] ?? '') !== String(savedValues[k] ?? ''));
+  const dirty = dirtyFields.length > 0;
+  useEffect(() => {
+    onDirtyChange?.(dirty ? dirtyFields.map((k) => COMPANY_FIELD_LABELS[k]) : []);
+    try {
+      if (dirty) sessionStorage.setItem('c2b_unsaved_company', '1');
+      else sessionStorage.removeItem('c2b_unsaved_company');
+    } catch { /* ignore */ }
+  }, [dirty, dirtyFields.join('|')]);
   const submit = async (event) => {
     event.preventDefault();
     setError('');
@@ -180,7 +196,7 @@ function CompanyForm({ company, onSaved }) {
           </SelectInput>
         </Field>
         <div className="sm:col-span-2">
-          <Field id="registered_address" label="Registered address"><TextInput id="registered_address" value={form.registered_address} onChange={set('registered_address')} /></Field>
+          <Field id="registered_address" label="Registered address"><TextArea id="registered_address" value={form.registered_address} onChange={set('registered_address')} /></Field>
         </div>
         <Field id="monthly_volume" label="Expected monthly volume">
           <SelectInput id="monthly_volume" value={form.monthly_volume} onChange={set('monthly_volume')}>
@@ -272,7 +288,7 @@ function DocumentRow({ doc, company, files, editable, onChange }) {
         <ul className="mt-2 space-y-1">
           {files.map((f) => (
             <li key={f.id} className="flex items-center gap-2 rounded-lg bg-secondary/50 px-3 py-1.5 text-xs">
-              <button type="button" className="min-w-0 flex-1 truncate text-left hover:text-electric" onClick={() => openSigned(f.storage_path).catch((e) => setError(errorText(e)))}>
+              <button type="button" className="min-w-0 flex-1 break-all text-left hover:text-electric [overflow-wrap:anywhere]" onClick={() => openSigned(f.storage_path).catch((e) => setError(errorText(e)))}>
                 {f.file_name} <ExternalLink className="inline h-3 w-3" />
               </button>
               <span className="text-muted-foreground">{Math.ceil(f.size_bytes / 1024)} KB</span>
@@ -294,6 +310,7 @@ export function ClientCompany() {
   const c = useCompany();
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [unsavedFields, setUnsavedFields] = useState([]);
   if (c.loading && !c.data) return <Loading />;
   if (c.error) return <FormError message={errorText(c.error)} />;
   const { company, documents, role } = c.data;
@@ -307,6 +324,10 @@ export function ClientCompany() {
     || (company?.updated_at && new Date(company.updated_at).getTime() > reviewedAt + 1000);
 
   const submit = async () => {
+    if (unsavedFields.length) {
+      setSubmitError('Save your changes before submitting for review.');
+      return;
+    }
     setSubmitError('');
     setSubmitting(true);
     const { error } = await supabase.rpc('c2b_submit_company');
@@ -324,11 +345,11 @@ export function ClientCompany() {
       ) : null}
       <Card title="Company details">
         {editable ? (
-          <CompanyForm key={company?.updated_at ?? 'new'} company={company} onSaved={c.reload} />
+          <CompanyForm key={company?.updated_at ?? 'new'} company={company} onSaved={c.reload} onDirtyChange={setUnsavedFields} />
         ) : (
           <DetailList items={[
             ['Legal name', company.legal_name], ['Registration number', company.registration_number], ['Country', company.country],
-            ['Registered address', company.registered_address], ['Business type', company.business_type], ['Monthly volume', company.monthly_volume],
+            ['Registered address', company.registered_address ? <span className="whitespace-pre-wrap">{company.registered_address}</span> : company.registered_address], ['Business type', company.business_type], ['Monthly volume', company.monthly_volume],
             ['Contact person', company.contact_name], ['Contact phone', company.contact_phone], ['Submitted', formatDate(company.submitted_at)],
           ]} />
         )}
@@ -358,12 +379,21 @@ export function ClientCompany() {
           <p className="text-sm text-muted-foreground leading-relaxed">
             {missing.length
               ? `Still missing: ${missing.map((id) => KYB_DOCUMENTS.find((d) => d.id === id).label).join(', ')}.`
-              : 'Everything is in place. After you submit, the profile is locked until our compliance team decides.'}
+              : status === 'rejected' && !changedSinceReview
+                ? 'This application was returned for changes. Replace the document or update the details mentioned in the reviewer comment before you submit again.'
+                : unsavedFields.length
+                  ? 'Save your changes before submitting for review.'
+                  : 'Everything is in place. After you submit, the profile is locked until our compliance team decides.'}
           </p>
           {status === 'rejected' && !changedSinceReview ? (
             <p className="mt-2 text-sm text-amber-600" data-testid="resubmit-hint">Replace the document or update the details mentioned in the reviewer comment above, then submit again.</p>
           ) : null}
-          <Button className="mt-4" disabled={submitting || missing.length > 0 || !changedSinceReview} onClick={submit}>{submitting ? 'Submitting…' : 'Submit for review'}</Button>
+          {unsavedFields.length ? (
+            <p className="mt-2 text-sm text-amber-600" data-testid="unsaved-company" role="status">
+              Unsaved changes: {unsavedFields.join(', ')}. Use Save changes before submitting for review. These edits are not stored if you leave or the session ends.
+            </p>
+          ) : null}
+          <Button className="mt-4" disabled={submitting || missing.length > 0 || !changedSinceReview || unsavedFields.length > 0} onClick={submit}>{submitting ? 'Submitting…' : 'Submit for review'}</Button>
         </Card>
       ) : null}
       {company && role === 'admin' ? <DataCard company={company} /> : null}

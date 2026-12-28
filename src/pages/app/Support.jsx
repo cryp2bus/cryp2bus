@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, LifeBuoy, Plus, RotateCcw, Send, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Fields';
 import { Badge, Card, DetailList, FormError, Loading, Notice, PageHeading } from '@/components/app/AppChrome';
 import { must, useLoad } from '@/components/app/AppAuth';
-import { formatDate, pairLabel } from '@/lib/c2b/config';
+import { REQUEST_KINDS, REQUEST_STATUS, formatDate, pairLabel } from '@/lib/c2b/config';
 import { STAFF_ACTION_ROLES, staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { cn } from '@/lib/utils';
@@ -43,6 +43,13 @@ function useSelected(param) {
 function Thread({ ticket, admin, canWrite, onPosted }) {
   const msgs = useLoad(async () => must(await supabase.from('c2b_support_messages').select('*').eq('ticket_id', ticket.id).order('created_at')), [ticket.id, ticket.last_message_at]);
   const [body, setBody] = useState('');
+  // V78: remember only whether an unsent reply exists, so idle sign-out can say it was not saved.
+  useEffect(() => {
+    try {
+      if (body.trim()) sessionStorage.setItem('c2b_unsaved_support_reply', '1');
+      else sessionStorage.removeItem('c2b_unsaved_support_reply');
+    } catch { /* ignore */ }
+  }, [body]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const send = async (event) => {
@@ -112,6 +119,15 @@ function TicketList({ rows, selected, onSelect, admin }) {
   );
 }
 
+
+function requestOptionLabel(r) {
+  if (!r?.id) return '';
+  const kind = REQUEST_KINDS[r.kind]?.label ?? r.kind;
+  const status = REQUEST_STATUS[r.status]?.label ?? r.status;
+  const when = r.created_at ? formatDate(r.created_at) : '';
+  return [r.ref, kind, pairLabel(r), status, when].filter(Boolean).join(' · ');
+}
+
 function NewTicket({ requests, onCreated, onCancel }) {
   const [form, setForm] = useState({ topic: 'request', subject: '', body: '', request: '' });
   const [error, setError] = useState('');
@@ -141,9 +157,12 @@ function NewTicket({ requests, onCreated, onCancel }) {
         <Field id="sup-request" label="Related request (optional)">
           <SelectInput id="sup-request" value={form.request} onChange={set('request')}>
             <option value="">Not about a specific request</option>
-            {requests.map((r) => <option key={r.id} value={r.id}>{r.ref} · {pairLabel(r)}</option>)}
+            {requests.map((r) => <option key={r.id} value={r.id}>{requestOptionLabel(r)}</option>)}
           </SelectInput>
         </Field>
+        {form.request ? (
+          <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="related-request-label">{requestOptionLabel(requests.find((r) => r.id === form.request) || {})}</p>
+        ) : null}
         <div className="sm:col-span-2">
           <Field id="sup-subject" label="Subject"><TextInput id="sup-subject" maxLength={200} value={form.subject} onChange={set('subject')} placeholder="In a few words" /></Field>
         </div>
@@ -183,7 +202,7 @@ export function ClientSupport() {
     if (!member) return { member: null, tickets: [], requests: [] };
     const [tickets, requests] = await Promise.all([
       supabase.from('c2b_support_tickets').select(TICKET_SELECT).order('last_message_at', { ascending: false }),
-      supabase.from('c2b_requests').select('id, ref, kind, asset, fiat, status').order('created_at', { ascending: false }).limit(50),
+      supabase.from('c2b_requests').select('id, ref, kind, asset, fiat, status, created_at').order('created_at', { ascending: false }).limit(50),
     ]);
     return { member, tickets: must(tickets), requests: must(requests) };
   });
