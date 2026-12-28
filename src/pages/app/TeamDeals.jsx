@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Download, Send, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextArea, TextInput } from '@/components/demo/Fields';
@@ -7,10 +7,12 @@ import { Badge, Card, FormError, Loading, Notice, PageHeading } from '@/componen
 import { must, useAppAuth, useLoad } from '@/components/app/AppAuth';
 import {
   ADMIN_REQUEST_STATUS, ASSETS, DISPUTE_OUTCOME, DISPUTE_STATUS, FIAT, REQUEST_KINDS, REQUEST_STATUS, ROLES,
-  canDo, crypto8, downloadJson, formatAmount, formatDate, money, pairLabel, priceFmt,
+  canDo, cryptoExact, downloadJson, feeText, formatAmount, formatDate, money, pairLabel, priceFmt,
 } from '@/lib/c2b/config';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { INVOICE_BUCKET, errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
+import { exactSelect, exactValue } from '@/lib/c2b/exact';
+import { quoteExpired, useNow } from '@/pages/app/ClientMoney';
 import { cn } from '@/lib/utils';
 import { ScreeningPanel } from '@/components/app/CompliancePanels';
 
@@ -480,9 +482,10 @@ function DisputeAdmin({ disputes, me, own, admins, onDone }) {
 export function RequestDetail({ admin = false }) {
   const { id } = useParams();
   const [invoiceError, setInvoiceError] = useState('');
+  const location = useLocation();
   const auth = useAppAuth();
   const d = useLoad(async () => {
-    const request = must(await supabase.from('c2b_requests').select(admin ? '*, c2b_companies(legal_name)' : '*').eq('id', id).maybeSingle());
+    const request = must(await supabase.from('c2b_requests').select(exactSelect(admin ? '*, c2b_companies(legal_name)' : '*')).eq('id', id).maybeSingle());
     if (!request) return { request: null };
     const screenings = admin ? must(await supabase.from('c2b_screenings').select('*').eq('subject_type', 'request').eq('subject_id', id).order('created_at', { ascending: false })) : [];
     const [messages, disputes] = await Promise.all([
@@ -498,18 +501,28 @@ export function RequestDetail({ admin = false }) {
     const { data: own } = admin ? await supabase.rpc('c2b_owns_company', { p_company: request.company_id }) : { data: false };
     return { request, messages: must(messages), disputes: must(disputes), role, admins, own: Boolean(own), screenings };
   }, [id]);
+  // V52: re-render exactly when the quote of this request expires.
+  const loadedUntil = d.data?.request?.status === 'quoted' ? d.data.request.quote_valid_until : null;
+  const now = useNow(5000, [loadedUntil]);
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <FormError message={errorText(d.error)} />;
   const back = admin ? '/app/admin/requests?status=all' : '/app/requests';
   if (!d.data.request) return (<><PageHeading title="Request not found" /><Link className="text-sm text-electric hover:underline" to={back}>← Back</Link></>);
   const { request: r, messages, disputes, role, admins, own, screenings } = d.data;
-  const statusMeta = (admin ? ADMIN_REQUEST_STATUS : REQUEST_STATUS)[r.status];
+  // V52: an expired quote is shown as Expired here at the same moment as in the Requests list.
+  const statusMeta = quoteExpired(r, now) ? { label: 'Expired', tone: 'muted' } : (admin ? ADMIN_REQUEST_STATUS : REQUEST_STATUS)[r.status];
+  // V60: return to History with the filters that were open there.
+  const backParams = new URLSearchParams(location.search);
+  const historyBack = !admin && backParams.get('back') === 'history';
+  const historyQuery = new URLSearchParams(['status', 'from', 'to'].filter((k) => backParams.has(k)).map((k) => [k, backParams.get(k)])).toString();
+  const backTo = historyBack ? `/app/history${historyQuery ? `?${historyQuery}` : ''}` : back;
+  const backLabel = historyBack ? '← Back to history' : '← All requests';
   return (
     <>
       <PageHeading title={`${REQUEST_KINDS[r.kind].label} · ${formatAmount(r)}`}
         subtitle={`${r.ref}${admin ? ` · ${r.c2b_companies?.legal_name ?? ''}` : ''} · ${pairLabel(r)} · ${formatDate(r.created_at)}`}
         action={<Badge meta={statusMeta} className="self-start sm:self-auto" />} />
-      <p><Link className="text-sm text-electric hover:underline" to={back}>← All requests</Link>
+      <p><Link className="text-sm text-electric hover:underline" to={backTo}>{backLabel}</Link>
         {admin ? <> · <Link className="text-sm text-electric hover:underline" to={`/app/admin/companies/${r.company_id}`}>Company</Link></> : null}</p>
       <Card title="Deal">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -530,8 +543,8 @@ export function RequestDetail({ admin = false }) {
               </dd>
             </div>
           ) : null}
-          {r.quote_total_fiat ? <div><dt className="text-xs text-muted-foreground">Quote</dt><dd>{money(r.quote_total_fiat, r.fiat)} · {crypto8(r.quote_asset_amount, r.asset)} · fee {money(r.quote_fee_amount, r.fiat)}</dd></div> : null}
-          {r.quote_price ? <div><dt className="text-xs text-muted-foreground">Quote terms</dt><dd data-testid="quote-terms">Client price {priceFmt(r.quote_price)} {r.fiat} per {r.asset} · base rate {priceFmt(r.quote_rate)} · spread {Number(r.quote_spread_pct)}% · fee {Number(r.quote_fee_pct)}%{r.quote_valid_until ? ` · valid until ${formatDate(r.quote_valid_until)}` : ''}</dd></div> : null}
+          {r.quote_total_fiat ? <div><dt className="text-xs text-muted-foreground">Quote</dt><dd>{money(exactValue(r, 'quote_total_fiat'), r.fiat)} · {cryptoExact(r, 'quote_asset_amount', r.asset)} · fee {feeText(r, r.fiat)}</dd></div> : null}
+          {r.quote_price ? <div><dt className="text-xs text-muted-foreground">Quote terms</dt><dd data-testid="quote-terms">Client price {priceFmt(exactValue(r, 'quote_price'))} {r.fiat} per {r.asset} · base rate {priceFmt(exactValue(r, 'quote_rate'))} · spread {Number(r.quote_spread_pct)}% · fee {Number(r.quote_fee_pct)}%{r.quote_valid_until ? ` · valid until ${formatDate(r.quote_valid_until)}` : ''}</dd></div> : null}
           {r.status === 'executed' ? <div><dt className="text-xs text-muted-foreground">Executed</dt><dd className="break-all">{formatDate(r.confirmed_at)} · Ref {r.tx_reference}</dd></div> : null}
           {r.status === 'rejected' && r.reject_reason ? <div><dt className="text-xs text-muted-foreground">Reason</dt><dd>{r.reject_reason}</dd></div> : null}
           {r.status === 'cancelled' ? <div><dt className="text-xs text-muted-foreground">Closed</dt><dd>{r.cancel_reason === 'expired' ? 'Automatically, after no activity' : 'Cancelled by the client'}</dd></div> : null}

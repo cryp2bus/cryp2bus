@@ -9,8 +9,9 @@ import { openSigned, useCompany, useRequests } from '@/pages/app/ClientPages';
 import { RatesCard } from '@/pages/app/TeamDeals';
 import {
   ASSETS, BENEFICIARY_STATUS, CSV_HEADER, FIAT, NETWORKS, REQUEST_KINDS, REQUEST_STATUS,
-  beneficiaryLine, canDo, crypto8, csvRow, fiatAmount, priceFmt, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
+  beneficiaryLine, canDo, cryptoExact, csvRow, feeText, fiatAmount, priceFmt, downloadCsv, formatAmount, formatDate, utcOffsetLabel, money, pairLabel, quoteLines,
 } from '@/lib/c2b/config';
+import { accountTail, exactSelect, exactValue, hasAmount, historyPeriodColumns } from '@/lib/c2b/exact';
 import { ASSET_DECIMALS, decimalPlaces, nbspUnit, parseDecimal, walletMatchesAsset } from '@/lib/c2b/numbers';
 import { ALLOWED_MIME, INVOICE_BUCKET, MAX_FILE_BYTES, errorText, kickNotify, supabase, validIban } from '@/lib/c2b/supabase';
 import { useFeatureFlag } from '@/lib/c2b/marketplace';
@@ -553,24 +554,65 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   );
 }
 
-/** Re-render every few seconds and when the tab becomes visible, so countdowns and expiry stay current. */
-function useNow(ms = 5000) {
-  const [now, setNow] = useState(() => Date.now());
+const REQUESTS_CHANNEL = 'c2b-requests';
+const CANCEL_KEY = 'c2b-request-cancelled';
+
+/** Tell other tabs of this browser that a request was cancelled, so they stop offering its quote at once (QA V51). */
+export function announceCancelled(id) {
+  if (!id) return;
+  try { if (typeof BroadcastChannel !== 'undefined') { const ch = new BroadcastChannel(REQUESTS_CHANNEL); ch.postMessage({ type: 'cancelled', id }); ch.close(); } } catch { /* ignore */ }
+  try { localStorage.setItem(CANCEL_KEY, JSON.stringify({ id, at: Date.now() })); } catch { /* ignore */ }
+}
+
+/** Calls handler(id) when another tab reports a cancelled request. */
+function useCancelledElsewhere(handler) {
+  const ref = useRef(handler);
+  ref.current = handler;
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    const onVis = () => setNow(Date.now());
+    let ch = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        ch = new BroadcastChannel(REQUESTS_CHANNEL);
+        ch.onmessage = (e) => { if (e.data?.type === 'cancelled' && e.data.id) ref.current(e.data.id); };
+      }
+    } catch { ch = null; }
+    const onStorage = (e) => {
+      if (e.key !== CANCEL_KEY || !e.newValue) return;
+      try { const v = JSON.parse(e.newValue); if (v?.id) ref.current(v.id); } catch { /* ignore */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener('storage', onStorage); try { ch?.close(); } catch { /* ignore */ } };
+  }, []);
+}
+
+/**
+ * Re-render every few seconds, when the tab becomes visible and exactly at each deadline (e.g. quote_valid_until),
+ * so countdowns and expiry stay current (QA V52).
+ */
+export function useNow(ms = 5000, deadlines = []) {
+  const [now, setNow] = useState(() => Date.now());
+  const deadlineKey = deadlines.filter(Boolean).map((d) => new Date(d).getTime()).filter((t) => Number.isFinite(t)).sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const t = setInterval(tick, ms);
+    const timers = deadlineKey.split(',').filter(Boolean).map(Number)
+      .map((at) => at - Date.now())
+      .filter((delay) => delay >= 0 && delay < 2 ** 31 - 1)
+      .map((delay) => setTimeout(tick, delay + 15));
+    const onVis = () => tick();
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onVis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', onVis); };
-  }, [ms]);
+    return () => { clearInterval(t); timers.forEach(clearTimeout); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', onVis); };
+  }, [ms, deadlineKey]);
   return now;
 }
 
-function QuoteCard({ r, onDone, trade, roleKnown = true }) {
+function QuoteCard({ r, onDone, trade, roleKnown = true, cancelledElsewhere = false }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const now = useNow();
-  const expired = new Date(r.quote_valid_until).getTime() < now;
+  const now = useNow(5000, [r.quote_valid_until]);
+  // Expired from the moment of quote_valid_until (same rule as the request card and History).
+  const expired = Boolean(r.quote_valid_until) && new Date(r.quote_valid_until).getTime() <= now;
   const act = async (fn, text) => {
     if (!window.confirm(text)) return;
     setPending(true);
@@ -582,11 +624,19 @@ function QuoteCard({ r, onDone, trade, roleKnown = true }) {
         onDone();
         return setError(`This quote can no longer be accepted (current status: ${REQUEST_STATUS[cur.status]?.label ?? cur.status}).`);
       }
+      // The confirmation dialog may have stayed open past the end of the quote (QA V52).
+      const until = cur?.quote_valid_until ?? r.quote_valid_until;
+      if (until && new Date(until).getTime() <= Date.now()) {
+        setPending(false);
+        onDone();
+        return setError('This quote has expired. We will send a new quote.');
+      }
     }
     const { error: err } = await supabase.rpc(fn, { p_request: r.id });
     setPending(false);
     if (err) return setError(errorText(err));
     kickNotify();
+    if (fn === 'c2b_cancel_request') announceCancelled(r.id);
     onDone();
   };
   return (
@@ -596,19 +646,19 @@ function QuoteCard({ r, onDone, trade, roleKnown = true }) {
           <p className="font-medium">Quote for {r.ref} · {REQUEST_KINDS[r.kind].label}</p>
           <p className="text-xs text-muted-foreground">{pairLabel(r)} · {expired ? 'expired' : `valid until ${formatDate(r.quote_valid_until)}`}</p>
         </div>
-        <Badge meta={expired ? { label: 'Expired', tone: 'muted' } : REQUEST_STATUS.quoted} />
+        <Badge meta={cancelledElsewhere ? REQUEST_STATUS.cancelled : expired ? { label: 'Expired', tone: 'muted' } : REQUEST_STATUS.quoted} />
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <div><dt className="text-xs text-muted-foreground">Price per {r.asset}</dt><dd>{priceFmt(r.quote_price)} {r.fiat}</dd></div>
-        {quoteLines(r, { asset: r.quote_asset_amount, fiat: r.quote_fiat_amount, fee: r.quote_fee_amount, total: r.quote_total_fiat }).map(([label, value, strong]) => (
+        <div><dt className="text-xs text-muted-foreground">Price per {r.asset}</dt><dd data-testid="quote-price">{priceFmt(exactValue(r, 'quote_price'))} {r.fiat}</dd></div>
+        {quoteLines(r, { asset: exactValue(r, 'quote_asset_amount'), fiat: exactValue(r, 'quote_fiat_amount'), fee: exactValue(r, 'quote_fee_amount'), total: exactValue(r, 'quote_total_fiat') }).map(([label, value, strong]) => (
           <div key={label}><dt className="text-xs text-muted-foreground">{label}{label === 'Fee' ? ` (${Number(r.quote_fee_pct)}%)` : ''}</dt><dd className={strong ? 'font-semibold' : ''}>{value}</dd></div>
         ))}
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">To: {r.beneficiary} · <span className="break-all">{r.destination}</span>. Spread of {Number(r.quote_spread_pct)}% is included in the price.</p>
       <div className="mt-3"><FormError message={error} /></div>
-      {!roleKnown ? null : !trade ? <p className="mt-4 text-sm text-muted-foreground">A company admin or trader can accept or decline the quote.</p> : (
+      {cancelledElsewhere ? <p className="mt-4 text-sm text-muted-foreground" role="status" data-testid="quote-cancelled-elsewhere">Cancelled in another tab. Checking the status…</p> : !roleKnown ? null : !trade ? <p className="mt-4 text-sm text-muted-foreground">A company admin or trader can accept or decline the quote.</p> : (
       <div className="mt-4 flex flex-wrap gap-2">
-        {!expired ? <Button disabled={pending} onClick={() => act('c2b_accept_quote', `Accept the quote for ${r.ref}: ${money(r.quote_total_fiat, r.fiat)}?`)}>Accept quote</Button> : <p className="text-sm text-muted-foreground">We will send a new quote.</p>}
+        {!expired ? <Button disabled={pending} onClick={() => act('c2b_accept_quote', `Accept the quote for ${r.ref}: ${money(r.quote_total_fiat, r.fiat)}?`)}>Accept quote</Button> : <p className="text-sm text-muted-foreground" data-testid="quote-expired">This quote has expired. We will send a new quote.</p>}
         <Button variant="outline" disabled={pending} onClick={() => act('c2b_cancel_request', `Cancel request ${r.ref}?`)}>Decline and cancel</Button>
       </div>
       )}
@@ -635,13 +685,22 @@ export function ClientRequests() {
     window.addEventListener('focus', refresh);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
   }, []);
+  // V51: requests cancelled in another tab are blocked here at once, until the reload confirms the status.
+  const [cancelledIds, setCancelledIds] = useState(() => new Set());
+  useCancelledElsewhere((id) => { setCancelledIds((prev) => new Set(prev).add(id)); reloadRef.current(); });
+  // V52: History and the list re-evaluate expiry exactly at quote_valid_until.
+  const now = useNow(5000, (r.data ?? []).filter((x) => x.status === 'quoted').map((x) => x.quote_valid_until));
   const quotes = (r.data ?? []).filter((x) => x.status === 'quoted');
   const others = (r.data ?? []).filter((x) => x.status !== 'quoted');
   const cancel = async (req) => {
     if (!window.confirm(`Cancel request ${req.ref}?`)) return;
-    await supabase.rpc('c2b_cancel_request', { p_request: req.id });
+    const { error: err } = await supabase.rpc('c2b_cancel_request', { p_request: req.id });
+    if (!err) announceCancelled(req.id);
     r.reload();
   };
+  // V64: the new request form opens only for an approved company and a role that may trade.
+  const wantsNew = open;
+  const canCreate = approved && trade;
   return (
     <>
       <PageHeading
@@ -650,11 +709,19 @@ export function ClientRequests() {
         action={approved && trade && !open ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" />New request</Button> : null}
       />
       {!c.loading ? <NotApproved company={company} /> : null}
-      {open && approved ? <NewRequest company={company} beneficiaries={ben.data ?? []} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); r.reload(); }} /> : null}
-      {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} roleKnown={roleKnown} onDone={r.reload} />)}
+      {wantsNew && canCreate ? <NewRequest company={company} beneficiaries={ben.data ?? []} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); r.reload(); }} /> : null}
+      {wantsNew && approved && roleKnown && !trade ? (
+        <Notice tone="muted"><span data-testid="viewer-new-request">Your role is Viewer: you can read requests and history, but cannot request a quote. A company admin or trader can send requests.</span></Notice>
+      ) : null}
+      {quotes.map((q) => <QuoteCard key={q.id} r={q} trade={trade} roleKnown={roleKnown} cancelledElsewhere={cancelledIds.has(q.id)} onDone={r.reload} />)}
       {approved ? <RatesCard /> : null}
       <Card title="Latest requests" action={<Button asChild size="sm" variant="ghost"><Link to="/app/history">Full history</Link></Button>}>
-        {r.loading && !r.data ? <Loading /> : !others.length ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (
+        {r.error && !r.data ? (
+          <div className="space-y-2" data-testid="latest-requests-error">
+            <FormError message={`Could not load the latest requests. ${errorText(r.error)}`} />
+            <Button size="sm" variant="outline" onClick={() => r.reload()} disabled={r.loading}>{r.loading ? 'Retrying…' : 'Try again'}</Button>
+          </div>
+        ) : r.loading && !r.data ? <Loading /> : !others.length ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (
           <ul className="divide-y divide-border">
             {others.map((x) => (
               <li key={x.id} className="py-3 first:pt-0 last:pb-0">
@@ -671,7 +738,7 @@ export function ClientRequests() {
                 </div>
                 <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                   <p className="break-all">To: {x.beneficiary} · {x.destination}{x.network ? ` (${x.network})` : ''}</p>
-                  {x.quote_total_fiat && ['accepted', 'awaiting_confirmation', 'executed'].includes(x.status) ? <p>Total {money(x.quote_total_fiat, x.fiat)} · {crypto8(x.quote_asset_amount, x.asset)}</p> : null}
+                  {x.quote_total_fiat && ['accepted', 'awaiting_confirmation', 'executed'].includes(x.status) ? <p>Total {money(x.quote_total_fiat, x.fiat)} · {cryptoExact(x, 'quote_asset_amount', x.asset)}</p> : null}
                   {x.invoice_path ? <button type="button" className="hover:text-electric" onClick={() => openSigned(x.invoice_path, INVOICE_BUCKET).catch(() => {})}>Invoice {x.invoice_number || x.invoice_name}</button> : null}
                   {x.status === 'executed' ? <p className="break-all text-success">Executed {formatDate(x.confirmed_at)} · Ref {x.tx_reference}</p> : null}
                   {x.status === 'rejected' && x.reject_reason ? <p className="text-destructive">Reason: {x.reject_reason}</p> : null}
@@ -688,7 +755,7 @@ export function ClientRequests() {
 
 // ---------- history ----------
 
-export function HistoryTable({ rows, showCompany }) {
+export function HistoryTable({ rows, showCompany, linkRequests = false, linkQuery = '' }) {
   if (!rows.length) return <p className="text-sm text-muted-foreground">No operations for this filter.</p>;
   return (
     <div className="-mx-5 overflow-x-auto sm:mx-0">
@@ -705,12 +772,19 @@ export function HistoryTable({ rows, showCompany }) {
           {rows.map((r) => (
             <tr key={r.id} className="border-b border-border/60 last:border-0">
               <td className="whitespace-nowrap px-3 py-2 text-xs">{formatDate(r.created_at)}</td>
-              <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{r.ref}</td>
+              <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                {linkRequests ? <Link className="text-electric hover:underline" to={`/app/requests/${r.id}${linkQuery}`} data-testid="history-ref">{r.ref}</Link> : r.ref}
+                {r.kind === 'sell' && (r.beneficiary || r.destination) ? (
+                  <span className="mt-0.5 block font-sans text-[11px] text-muted-foreground" data-testid="history-payout">
+                    {r.beneficiary || 'Payout account'}{accountTail(r.destination) ? ` · account ····${accountTail(r.destination)}` : ''}
+                  </span>
+                ) : null}
+              </td>
               {showCompany ? <td className="px-3 py-2 text-xs">{r.c2b_companies?.legal_name}</td> : null}
               <td className="px-3 py-2">{REQUEST_KINDS[r.kind].label}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_asset_amount ? crypto8(r.quote_asset_amount, r.asset) : r.amount_unit === 'asset' ? crypto8(r.amount, r.asset) : '—'}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right">{hasAmount(exactValue(r, 'quote_asset_amount')) ? cryptoExact(r, 'quote_asset_amount', r.asset) : r.amount_unit === 'asset' ? cryptoExact(r, 'amount', r.asset) : '—'}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_total_fiat ? money(r.quote_total_fiat, r.fiat) : r.amount_unit === 'fiat' ? fiatAmount(r.amount, r.fiat) : '—'}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right">{r.quote_fee_amount ? money(r.quote_fee_amount, r.fiat) : '—'}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right" data-testid="history-fee">{feeText(r, r.fiat)}</td>
               <td className="px-3 py-2"><Badge meta={quoteExpired(r) ? { label: 'Expired', tone: 'muted' } : REQUEST_STATUS[r.status]} /></td>
             </tr>
           ))}
@@ -724,13 +798,29 @@ const localTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().tim
 /** Local-day boundaries (the dates shown in the table are local time, so the filter uses local days too). */
 const dayStart = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, 0, 0, 0, 0).toISOString(); };
 const dayEnd = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, 23, 59, 59, 999).toISOString(); };
-export const quoteExpired = (r, now = Date.now()) => r.status === 'quoted' && r.quote_valid_until && new Date(r.quote_valid_until).getTime() < now;
+export const quoteExpired = (r, now = Date.now()) => r.status === 'quoted' && r.quote_valid_until && new Date(r.quote_valid_until).getTime() <= now;
 
-export function useHistoryFilter({ syncUrl = false } = {}) {
+const HISTORY_FILTER_KEY = 'c2b-history-filter';
+const FILTER_KEYS = ['status', 'from', 'to'];
+
+/** Saved client History filter of this tab (QA V11). */
+function readSavedFilter() {
+  try { return JSON.parse(sessionStorage.getItem(HISTORY_FILTER_KEY) || 'null') || null; } catch { return null; }
+}
+
+export function useHistoryFilter({ syncUrl = false, persist = false } = {}) {
   const params = syncUrl ? new URLSearchParams(window.location.search) : new URLSearchParams();
-  const [status, setStatus] = useState(params.get('status') || 'all');
-  const [from, setFrom] = useState(params.get('from') || '');
-  const [to, setTo] = useState(params.get('to') || '');
+  // Explicit URL parameters win; otherwise the menu link (/app/history without query) restores the saved filter.
+  const explicit = FILTER_KEYS.some((k) => params.has(k));
+  const saved = persist && !explicit ? readSavedFilter() : null;
+  const initial = (k, def) => params.get(k) || (saved && saved[k]) || def;
+  const [status, setStatus] = useState(initial('status', 'all'));
+  const [from, setFrom] = useState(initial('from', ''));
+  const [to, setTo] = useState(initial('to', ''));
+  useEffect(() => {
+    if (!persist) return;
+    try { sessionStorage.setItem(HISTORY_FILTER_KEY, JSON.stringify({ status, from, to })); } catch { /* ignore */ }
+  }, [status, from, to, persist]);
   useEffect(() => {
     if (!syncUrl) return;
     const u = new URL(window.location.href);
@@ -765,7 +855,7 @@ export function useHistoryFilter({ syncUrl = false } = {}) {
       {invalidRange ? <p className="text-xs text-destructive" role="alert" data-testid="history-range-error">The start date is after the end date. Swap the dates to see results.</p> : null}
     </div>
   );
-  return { key: `${status}|${from}|${to}`, apply, controls, invalidRange };
+  return { key: `${status}|${from}|${to}`, apply, controls, invalidRange, status, from, to };
 }
 
 /** Loads the rows for the current filter and remembers which filter the loaded rows belong to. */
@@ -791,10 +881,22 @@ export function useHistoryRows(filter, select, limit) {
 }
 
 export function ClientHistory() {
-  const filter = useHistoryFilter({ syncUrl: true });
-  const list = useHistoryRows(filter, '*', 1000);
-  const canExport = list.fresh && Boolean(list.data?.length);
-  const exportCsv = () => { if (canExport) downloadCsv(`cryp2bus-operations-${new Date().toISOString().slice(0, 10)}.csv`, CSV_HEADER, list.data.map((r) => csvRow(r))); };
+  const filter = useHistoryFilter({ syncUrl: true, persist: true });
+  const list = useHistoryRows(filter, exactSelect('*'), 1000);
+  const canExport = list.fresh && !list.error && Boolean(list.data?.length);
+  const tz = localTz();
+  const period = historyPeriodColumns(filter.from, filter.to, tz, utcOffsetLabel(new Date()));
+  const exportCsv = () => {
+    if (!canExport) return;
+    // V81: the client export records the selected local period and the browser time zone.
+    downloadCsv(`cryp2bus-operations-${new Date().toISOString().slice(0, 10)}.csv`, [...CSV_HEADER, ...period.header],
+      list.data.map((r) => [...csvRow(r), ...period.values]));
+  };
+  const linkParams = new URLSearchParams({ back: 'history' });
+  if (filter.status && filter.status !== 'all') linkParams.set('status', filter.status);
+  if (filter.from) linkParams.set('from', filter.from);
+  if (filter.to) linkParams.set('to', filter.to);
+  const loaded = list.fresh && !list.error && !filter.invalidRange;
   return (
     <>
       <PageHeading
@@ -804,7 +906,10 @@ export function ClientHistory() {
       />
       <Card>
         <div className="mb-4">{filter.controls}</div>
-        {list.loading || !list.fresh ? (filter.invalidRange ? <HistoryTable rows={[]} /> : <Loading />) : list.error ? <FormError message={errorText(list.error)} /> : <HistoryTable rows={list.data} />}
+        {loaded ? <p className="mb-2 text-xs text-muted-foreground" data-testid="history-count">{list.data.length} operation{list.data.length === 1 ? '' : 's'} for this filter{canExport ? '' : ' · nothing to export'}.</p> : null}
+        {list.loading || !list.fresh ? (filter.invalidRange ? <HistoryTable rows={[]} /> : <Loading />) : list.error ? <FormError message={errorText(list.error)} /> : (
+          <HistoryTable rows={list.data} linkRequests linkQuery={`?${linkParams.toString()}`} />
+        )}
       </Card>
     </>
   );
