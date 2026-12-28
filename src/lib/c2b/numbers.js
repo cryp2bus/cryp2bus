@@ -113,3 +113,41 @@ export function walletMatchesAsset(asset, network) {
 
 /** Max decimals of an amount: crypto uses its asset precision, fiat amounts allow cents. */
 export const ASSET_DECIMALS = { BTC: 8, ETH: 8, USDT: 6, USDC: 6 };
+
+/**
+ * Classify an amount typed by a user without changing how parseDecimal reads it (QA V06, V12, V13, V15).
+ * status: empty | ok | zero | negative | incomplete | multiple | invalid
+ * ambiguous: a single comma followed by exactly three digits ("12,000") is read as a decimal comma.
+ */
+export function inspectAmount(input) {
+  const raw = String(input ?? '');
+  if (/[\t\r\n\v\f]/.test(raw.trim())) return { status: 'multiple', value: NaN, ambiguous: false };
+  const trimmed = raw.trim();
+  if (!trimmed) return { status: 'empty', value: NaN, ambiguous: false };
+  if (/^[+-]?\d*[.,]$/.test(trimmed)) return { status: 'incomplete', value: NaN, ambiguous: false };
+  const value = parseDecimal(trimmed);
+  if (!Number.isFinite(value)) return { status: 'invalid', value: NaN, ambiguous: false };
+  const ambiguous = /^\d{1,3},\d{3}$/.test(trimmed.replace(/^\+/, ''));
+  if (value < 0) return { status: 'negative', value, ambiguous: false };
+  if (value === 0) return { status: 'zero', value, ambiguous };
+  return { status: 'ok', value, ambiguous };
+}
+
+/** Recognised amount without thousands grouping, for the "Recognized:" hint. */
+export function recognizedText(value) {
+  if (!Number.isFinite(value)) return '';
+  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 12 });
+}
+
+/** Step an amount by one cent, never below zero (QA V14). */
+export function stepCents(value, direction) {
+  const base = Number.isFinite(value) && value > 0 ? value : 0;
+  const cents = Math.round(base * 100);
+  const next = direction > 0 ? cents + 1 : Math.max(0, cents - 1);
+  return (next / 100).toFixed(2);
+}
+
+/** Join a number and its currency with a non-breaking space so they wrap together (QA V42). */
+export function nbspUnit(text) {
+  return String(text ?? '').replace(/(\d)\s+(?=[A-Z]{3,4}\b)/g, '$1\u00a0');
+}

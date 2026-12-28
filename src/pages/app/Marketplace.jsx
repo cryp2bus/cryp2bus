@@ -225,7 +225,7 @@ function Board({ company }) {
               <Card key={o.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2" data-testid="order">
                   <div>
-                    <p className="font-medium">{o.ref} · Sell {crypto8(o.amount, o.asset)} · {priceFmt(o.rate)} {o.fiat}/{o.asset}</p>
+                    <p className="font-medium">{o.ref} · Sell <span className="whitespace-nowrap">{crypto8(o.amount, o.asset)}</span> · <span className="whitespace-nowrap">{priceFmt(o.rate)}&nbsp;{o.fiat}/{o.asset}</span></p>
                     <p className="text-xs text-muted-foreground">{o.network} · total {money(o.amount * o.rate, o.fiat)} · expires {formatDate(o.expires_at)}{own ? ' · your order' : ''}</p>
                     {o.note ? <p className="mt-1 text-sm">{o.note}</p> : null}
                   </div>
@@ -273,7 +273,7 @@ function Mine({ company }) {
                 {data.data.orders.map((o) => (
                   <li key={o.id} className="rounded-xl border border-border p-3" data-testid="my-order">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium">{o.ref} · {crypto8(o.amount, o.asset)} · {priceFmt(o.rate)} {o.fiat}</p>
+                      <p className="font-medium">{o.ref} · <span className="whitespace-nowrap">{crypto8(o.amount, o.asset)}</span> · <span className="whitespace-nowrap">{priceFmt(o.rate)}&nbsp;{o.fiat}</span></p>
                       <div className="flex items-center gap-2">
                         <Badge meta={ORDER_STATUS[o.status]} />
                         {o.status === 'published' && trade ? <Button size="sm" variant="outline" disabled={pending} onClick={() => run('mp_cancel_order', { p_order: o.id })}>Cancel</Button> : null}

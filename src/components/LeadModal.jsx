@@ -20,6 +20,7 @@ export function LeadModalProvider({ children }) {
       source,
       title: opts.title || null,
       message: opts.message || '',
+      summary: Array.isArray(opts.summary) ? opts.summary : null,
       extra: opts.extra || {},
       interest,
     });
@@ -39,7 +40,7 @@ export function useLeadModal() {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function LeadModal({ onClose, source, title, message, extra, interest }) {
+function LeadModal({ onClose, source, title, message, extra, interest, summary }) {
   const dialog = useRef(null);
   useEffect(() => {
     const opener = document.activeElement;
@@ -81,6 +82,13 @@ function LeadModal({ onClose, source, title, message, extra, interest }) {
         <p className="text-sm text-muted-foreground mt-1 mb-5">
           Leave your contact details, and our team will get back to you shortly.
         </p>
+        {summary?.length ? (
+          <dl className="mb-5 grid gap-x-4 gap-y-1 rounded-lg border border-border bg-secondary/30 p-3 text-sm sm:grid-cols-[auto_1fr]" data-testid="lead-summary">
+            {summary.map(([k, v]) => (
+              <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="break-words sm:text-right">{v}</dd></div>
+            ))}
+          </dl>
+        ) : null}
         <LeadForm source={source} defaultInterest={interest} initialMessage={message} extra={extra} />
       </div>
     </div>

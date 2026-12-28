@@ -11,7 +11,7 @@ import {
   ASSETS, BENEFICIARY_STATUS, CSV_HEADER, FIAT, NETWORKS, REQUEST_KINDS, REQUEST_STATUS,
   beneficiaryLine, canDo, crypto8, csvRow, fiatAmount, priceFmt, downloadCsv, formatAmount, formatDate, money, pairLabel, quoteLines,
 } from '@/lib/c2b/config';
-import { ASSET_DECIMALS, decimalPlaces, parseDecimal, walletMatchesAsset } from '@/lib/c2b/numbers';
+import { ASSET_DECIMALS, decimalPlaces, nbspUnit, parseDecimal, walletMatchesAsset } from '@/lib/c2b/numbers';
 import { ALLOWED_MIME, INVOICE_BUCKET, MAX_FILE_BYTES, errorText, kickNotify, supabase, validIban } from '@/lib/c2b/supabase';
 import { useFeatureFlag } from '@/lib/c2b/marketplace';
 
@@ -232,7 +232,7 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply, onRead }) {
               ))}
             </dl>
           ) : <p className="mt-1 text-muted-foreground">{x.note || 'Nothing could be read. Fill in the details manually.'}</p>}
-          {x.warnings?.length ? <p className="mt-2 text-xs text-amber-600" role="alert" data-testid="invoice-ocr-warning">{x.warnings.join(' ')}</p> : null}
+          {x.warnings?.length ? <p className="mt-2 text-xs text-amber-600" role="alert" data-testid="invoice-ocr-warning">{nbspUnit(x.warnings.join(' '))}</p> : null}
           {x.iban || x.wallet ? (
             <p className="mt-2 text-xs text-muted-foreground">
               {match ? `Matches your approved beneficiary: ${beneficiaryLine(match).slice(0, 80)}` : 'No approved beneficiary matches this IBAN / wallet. Add it under Wallets & accounts if needed.'}
