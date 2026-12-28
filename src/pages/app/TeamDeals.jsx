@@ -212,13 +212,13 @@ export function RatesCard() {
     >
       {r.loading && !r.data ? <Loading /> : !rows.length ? <p className="text-sm text-muted-foreground">Rates are not available right now.</p> : (
         <>
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             {ASSETS.map((a) => {
               const x = rows.find((y) => y.asset === a);
               return (
                 <div key={a} className="rounded-lg border border-border px-3 py-2">
                   <dt className="text-xs text-muted-foreground">1 {a}</dt>
-                  <dd className="font-medium">{x ? `${Number(x.price).toLocaleString('en-GB', { maximumFractionDigits: Number(x.price) > 100 ? 2 : 4 })} ${fiat}` : '—'}</dd>
+                  <dd className="whitespace-nowrap font-medium">{x ? `${Number(x.price).toLocaleString('en-GB', { maximumFractionDigits: Number(x.price) > 100 ? 2 : 4 })}\u00a0${fiat}` : '—'}</dd>
                 </div>
               );
             })}
