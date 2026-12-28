@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextArea } from '@/components/demo/Fields';
 import { Badge, Card, FormError, Notice } from '@/components/app/AppChrome';
 import { openSigned } from '@/pages/app/ClientPages';
-import { crypto8, formatDate, money, priceFmt } from '@/lib/c2b/config';
+import { crypto8, formatDate, formatDateTz, money, priceFmt } from '@/lib/c2b/config';
 import { staffCan, useStaffRoles } from '@/lib/c2b/staffRoles';
 import { errorText, kickNotify, supabase } from '@/lib/c2b/supabase';
 import { CASE_OUTCOMES, CASE_STATUS, MP_BUCKET, MP_MAX_FILE, MP_MIME, TRADE_STATUS, safeFileName } from '@/lib/c2b/marketplace';
@@ -19,7 +19,7 @@ export function TradeSummary({ trade, extra = [] }) {
         {[
           ['Rate', `${priceFmt(trade.rate)} ${trade.fiat}/${trade.asset}`],
           ['Network', trade.network],
-          ['Pay deadline', formatDate(trade.pay_deadline)],
+          ['Pay deadline', formatDateTz(trade.pay_deadline)],
           ['Seller fee', `${trade.seller_fee_rate}% · ${crypto8(trade.seller_fee, trade.asset)}`],
           ['Buyer fee', `${trade.buyer_fee_rate}% · ${crypto8(trade.buyer_fee, trade.asset)}`],
           ['Seller deposits', crypto8(trade.escrow_reserve, trade.asset)],
@@ -40,7 +40,7 @@ export function TradeTimeline({ events }) {
       <ol className="space-y-2 text-sm">
         {events.map((e) => (
           <li key={e.id} className="flex flex-wrap gap-x-2">
-            <span className="text-muted-foreground">{formatDate(e.at)}</span>
+            <span className="text-muted-foreground">{formatDateTz(e.at)}</span>
             <span>{TRADE_STATUS[e.from_status]?.label ?? e.from_status} → <b>{TRADE_STATUS[e.to_status]?.label ?? e.to_status}</b></span>
             <span className="text-xs text-muted-foreground">({e.actor_kind}{e.note ? ` · ${e.note}` : ''})</span>
           </li>
