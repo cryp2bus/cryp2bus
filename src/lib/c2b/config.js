@@ -60,6 +60,26 @@ export function formatDate(value) {
   return new Date(value).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** UTC offset of the viewer's time zone at the given instant, e.g. "UTC+2", "UTC-3", "UTC+5:30". */
+export function utcOffsetLabel(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const mins = -d.getTimezoneOffset();
+  const sign = mins < 0 ? '-' : '+';
+  const abs = Math.abs(mins);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
+}
+
+/** Local date and time with the explicit UTC offset of that instant (QA V58). */
+export function formatDateTz(value) {
+  if (!value) return '—';
+  const base = formatDate(value);
+  const tz = utcOffsetLabel(value);
+  return tz ? `${base} ${tz}` : base;
+}
+
 export function formatAmount(request) {
   const unit = request.amount_unit === 'asset' ? request.asset : request.fiat;
   const n = Number(request.amount);
