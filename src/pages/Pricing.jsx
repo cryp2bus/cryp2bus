@@ -15,8 +15,8 @@ export default function Pricing() {
         subtitle="A simple service fee. Every cost is shown in your quote and agreement before you trade."
       />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="glass rounded-2xl p-10 text-center relative overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="glass min-w-0 rounded-2xl p-5 sm:p-10 text-center relative overflow-hidden">
             <div className="absolute inset-0 bg-grid opacity-10" />
             <div className="relative">
               <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-3">
@@ -33,7 +33,7 @@ export default function Pricing() {
               </p>
               <Button
                 size="lg"
-                className="mt-8 bg-electric text-graphite font-semibold"
+                className="mt-8 max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2 bg-electric text-graphite font-semibold"
                 onClick={() =>
                   openLeadModal({ source: 'pricing-apply' })
                 }
@@ -42,18 +42,18 @@ export default function Pricing() {
               </Button>
             </div>
           </div>
-          <div className="glass rounded-2xl p-10 flex flex-col justify-center">
+          <div className="glass min-w-0 rounded-2xl p-5 sm:p-10 flex flex-col justify-center">
             <div className="text-xs font-semibold uppercase tracking-wider text-teal mb-3">
               OTC Desk
             </div>
-            <h3 className="font-display text-2xl font-bold mb-3">
+            <h3 className="font-display text-2xl font-bold mb-3 break-words">
               Need to execute a large transaction?
             </h3>
             <p className="text-muted-foreground mb-6">
               For larger trades, request an individual OTC quote after onboarding.
             </p>
-            <Link to="/otc">
-              <Button size="lg" variant="outline">
+            <Link to="/otc" className="max-w-full">
+              <Button size="lg" variant="outline" className="max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2">
                 Request an OTC quote <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </Link>

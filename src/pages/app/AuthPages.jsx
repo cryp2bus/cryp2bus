@@ -85,6 +85,36 @@ export function Signup() {
   const [captchaToken, setCaptchaToken] = useState('');
   const captcha = useRef(null);
   const [checked, setChecked] = useState(false);
+  // V84: after a rotation or keyboard resize, bring the focused password field and its requirements back into view.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    let timer = 0;
+    const keepVisible = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const el = document.activeElement;
+        if (!el || !(el instanceof HTMLInputElement) || el.type !== 'password') return;
+        const top = vv.offsetTop;
+        const bottom = vv.offsetTop + vv.height;
+        const rect = el.getBoundingClientRect();
+        const hint = el.closest('div')?.parentElement?.querySelector('p');
+        const hintBottom = hint ? hint.getBoundingClientRect().bottom : rect.bottom;
+        if (rect.top < top + 8 || rect.bottom > bottom - 8 || hintBottom > bottom - 8) {
+          const start = window.scrollY;
+          const selStart = el.selectionStart; const selEnd = el.selectionEnd;
+          el.scrollIntoView({ block: 'center', inline: 'nearest' });
+          if (hint && hint.getBoundingClientRect().bottom > bottom - 8) window.scrollBy(0, hint.getBoundingClientRect().bottom - bottom + 16);
+          if (document.activeElement !== el) el.focus({ preventScroll: true });
+          try { if (selStart !== null) el.setSelectionRange(selStart, selEnd); } catch { /* ignore */ }
+          void start;
+        }
+      }, 150);
+    };
+    vv.addEventListener('resize', keepVisible);
+    window.addEventListener('orientationchange', keepVisible);
+    return () => { clearTimeout(timer); vv.removeEventListener('resize', keepVisible); window.removeEventListener('orientationchange', keepVisible); };
+  }, []);
   if (auth.user && !auth.loading) return <Navigate to={homePath(auth)} replace />;
 
   const set = (key) => (e) => {

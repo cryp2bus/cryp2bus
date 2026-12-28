@@ -17,13 +17,13 @@ export default function Exchange() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 space-y-16">
         <LiquidityBoard />
         <div className="glass rounded-2xl p-8 text-center">
-          <h2 className="font-display text-2xl font-bold mb-3">Ready to start?</h2>
+          <h2 className="font-display text-2xl font-bold mb-3 break-words">Ready to start?</h2>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
             Apply for a business account, complete KYB and sign the agreement. Then request your first quote.
           </p>
           <Button
             size="lg"
-            className="bg-electric text-graphite font-semibold"
+            className="max-w-full h-auto min-h-10 whitespace-normal px-4 sm:px-8 py-2 bg-electric text-graphite font-semibold"
             onClick={() =>
               openLeadModal({ source: 'exchange-apply' })
             }

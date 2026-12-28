@@ -12,7 +12,10 @@ const INTEREST_BY_SOURCE = [
 
 export function LeadModalProvider({ children }) {
   const [state, setState] = useState(null);
+  const returnFocus = useRef(null);
   const openLeadModal = (opts = {}) => {
+    // V36: a control that is removed when the modal opens (e.g. Contact in the mobile menu) names the element to return focus to.
+    returnFocus.current = opts.returnFocus && typeof opts.returnFocus.focus === 'function' ? opts.returnFocus : null;
     const source = opts.source || 'website';
     const interest =
       opts.interest || INTEREST_BY_SOURCE.find(([re]) => re.test(source))?.[1] || 'buy-sell';
@@ -29,7 +32,7 @@ export function LeadModalProvider({ children }) {
   return (
     <LeadModalContext.Provider value={{ openLeadModal, closeLeadModal }}>
       {children}
-      {state && <LeadModal {...state} onClose={closeLeadModal} />}
+      {state && <LeadModal {...state} returnFocus={returnFocus} onClose={closeLeadModal} />}
     </LeadModalContext.Provider>
   );
 }
@@ -40,7 +43,7 @@ export function useLeadModal() {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function LeadModal({ onClose, source, title, message, extra, interest, summary }) {
+function LeadModal({ onClose, source, title, message, extra, interest, summary, returnFocus }) {
   const dialog = useRef(null);
   useEffect(() => {
     const opener = document.activeElement;
@@ -58,7 +61,14 @@ function LeadModal({ onClose, source, title, message, extra, interest, summary }
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      if (opener && typeof opener.focus === 'function') opener.focus();
+      const target = returnFocus?.current;
+      if (target && target.isConnected && target.offsetParent !== null) target.focus();
+      else if (opener && opener.isConnected && typeof opener.focus === 'function' && opener !== document.body) opener.focus();
+      else {
+        const menu = [...document.querySelectorAll('button[aria-label="Menu"]')].find((b) => b.offsetParent !== null);
+        menu?.focus();
+      }
+      if (returnFocus) returnFocus.current = null;
     };
   }, [onClose]);
 

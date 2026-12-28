@@ -1,4 +1,18 @@
+import { useEffect, useState } from "react";
+import { Pause, Play } from "lucide-react";
 import { useMarketData, formatPrice, formatChange } from "@/lib/useMarketData";
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  return reduced;
+}
 
 function timeUtc(iso) {
   if (!iso) return "—";
@@ -14,6 +28,10 @@ export default function MarketTicker() {
   const isLive = (data?.source === "binance" || data?.source === "coingecko") && hasPairs;
 
   const items = hasPairs ? pairs : [];
+  // V44: the moving ticker can be paused, and reduced motion turns automatic movement off.
+  const [paused, setPaused] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const still = paused || reducedMotion;
 
   return (
     <div className="border-y border-border bg-card/40 overflow-hidden">
@@ -26,12 +44,12 @@ export default function MarketTicker() {
           <span className="text-[10px] sm:text-xs font-semibold tracking-wider">{isLive ? "LIVE" : isIndicative ? "INDICATIVE" : "OFFLINE"}</span>
         </div>
 
-        <div className="flex-1 overflow-hidden relative">
+        <div className={`relative flex-1 ${still ? "overflow-x-auto" : "overflow-hidden"}`} data-testid="ticker-viewport" data-paused={still ? "yes" : "no"}>
           {loading && !data ? (
             <div className="text-xs text-muted-foreground">Loading market data…</div>
           ) : hasPairs ? (
-            <div className="flex gap-8 marquee-track whitespace-nowrap">
-              {[...items, ...items].map((p, i) => (
+            <div className={`flex gap-8 whitespace-nowrap ${still ? "" : "marquee-track"}`}>
+              {(still ? items : [...items, ...items]).map((p, i) => (
                 <div key={i} className="flex items-center gap-2 text-sm">
                   <span className="font-mono font-medium text-foreground">{p.pair}</span>
                   <span className="font-mono text-muted-foreground">{formatPrice(p.price)}</span>
@@ -46,6 +64,19 @@ export default function MarketTicker() {
           )}
         </div>
 
+        {hasPairs && !reducedMotion ? (
+          <button
+            type="button"
+            onClick={() => setPaused((v) => !v)}
+            aria-pressed={paused}
+            aria-label={paused ? "Resume the price ticker" : "Pause the price ticker"}
+            title={paused ? "Resume the price ticker" : "Pause the price ticker"}
+            data-testid="ticker-pause"
+            className="shrink-0 rounded-md border border-border p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric"
+          >
+            {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+          </button>
+        ) : null}
         <div className="hidden md:block shrink-0 pl-4 border-l border-border text-xs text-muted-foreground font-mono">
           Last updated: {timeUtc(data?.updated_at)}
         </div>

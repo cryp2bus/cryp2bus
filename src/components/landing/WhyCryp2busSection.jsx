@@ -15,11 +15,11 @@ export default function WhyCryp2busSection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-14">
           <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">Why Cryp2bus</div>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold">Built for Corporate Crypto</h2>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold break-words">Built for Corporate Crypto</h2>
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {CARDS.map((c) => (
-            <div key={c.title} className="group glass rounded-2xl p-6 hover:border-electric/40 transition-colors">
+            <div key={c.title} className="group glass min-w-0 rounded-2xl p-6 hover:border-electric/40 transition-colors">
               <div className="h-11 w-11 rounded-xl bg-electric/10 border border-electric/20 flex items-center justify-center mb-4 group-hover:bg-electric/20 transition-colors">
                 <c.icon className="h-5 w-5 text-electric" />
               </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   OPEN_CONSENT_EVENT,
@@ -66,10 +66,30 @@ export default function CookieConsent() {
     }
   };
 
-  if (!visible || inCabinet) return null;
+  const shown = visible && !inCabinet;
+  const banner = useRef(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const el = banner.current;
+    if (!shown || !el) { root.style.setProperty('--c2b-cookie-h', '0px'); return undefined; }
+    // V20: keep room under the footer so the risk warning and its link can be read while the banner is open.
+    const set = () => root.style.setProperty('--c2b-cookie-h', `${el.offsetHeight}px`);
+    set();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(set) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', set);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', set);
+      root.style.setProperty('--c2b-cookie-h', '0px');
+    };
+  }, [shown]);
+
+  if (!shown) return null;
 
   return (
     <div
+      ref={banner}
       role="dialog"
       aria-label="Cookie consent"
       aria-live="polite"
@@ -80,6 +100,8 @@ export default function CookieConsent() {
         right: 0,
         zIndex: 99999,
         padding: '1rem',
+        maxHeight: '70dvh',
+        overflowY: 'auto',
         background: '#0f172a',
         color: '#f8fafc',
         borderTop: '1px solid #1f2937',

@@ -74,7 +74,7 @@ function OnboardingProgress({ company, documents, role = null }) {
   const done = steps.filter((x) => x.done).length;
   const next = steps.find((x) => !x.done);
   return (
-    <Card title={`Onboarding progress · ${done} of ${steps.length} done`} action={next?.to ? <Button asChild size="sm"><Link to={next.to}>Next: {next.label}</Link></Button> : null}>
+    <Card title={`Onboarding progress · ${done} of ${steps.length} done`} action={next?.to ? <Button asChild size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"><Link to={next.to}>Next: {next.label}</Link></Button> : null}>
       <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary" aria-hidden="true">
         <div className="h-full rounded-full bg-success" style={{ width: `${Math.round((done / steps.length) * 100)}%` }} />
       </div>

@@ -27,9 +27,9 @@ export default function HowItWorksSection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-14">
           <div className="text-xs font-semibold uppercase tracking-wider text-electric mb-2">How It Works</div>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold">Corporate Crypto Without the Complexity</h2>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold break-words">Corporate Crypto Without the Complexity</h2>
         </div>
-        <div className="grid lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <FlowCard title="Buy or Sell Crypto" steps={BUY_STEPS} cta="Learn more" to="/exchange" accent="electric" />
           <FlowCard title="Pay an Invoice" steps={INVOICE_STEPS} cta="Learn more" to="/invoice-payments" accent="teal" />
         </div>
@@ -41,7 +41,7 @@ export default function HowItWorksSection() {
 function FlowCard({ title, steps, cta, to, accent }) {
   const dot = accent === "electric" ? "bg-electric" : "bg-teal";
   return (
-    <div className="glass rounded-2xl p-6 sm:p-8">
+    <div className="glass min-w-0 rounded-2xl p-6 sm:p-8">
       <h3 className="font-display text-xl font-bold mb-6">{title}</h3>
       <ol className="space-y-4 mb-8">
         {steps.map((s, i) => (
@@ -54,7 +54,7 @@ function FlowCard({ title, steps, cta, to, accent }) {
           </li>
         ))}
       </ol>
-      <Link to={to}><Button variant="outline" className="w-full">{cta} <ArrowRight className="h-4 w-4 ml-1" /></Button></Link>
+      <Button asChild variant="outline" className="h-auto min-h-9 w-full whitespace-normal"><Link to={to}>{cta} <ArrowRight className="h-4 w-4 ml-1" /></Link></Button>
     </div>
   );
 }

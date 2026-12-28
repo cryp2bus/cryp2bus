@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ArrowLeftRight, BarChart3, Coins, Inbox, LifeBuoy, Store, Building2, ClipboardCheck, History, LayoutDashboard, LogOut, Mail, Menu, MessageSquareWarning, Percent, Receipt, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -96,7 +96,55 @@ function AppLayout({ nav, admin }) {
   const { user, signOut } = useAppAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const menuButton = useRef(null);
+  const drawer = useRef(null);
+  const sidebarRef = useRef(null);
+  const wasOpen = useRef(false);
   useEffect(() => setOpen(false), [pathname]);
+  const drawerItems = () => (drawer.current ? [...drawer.current.querySelectorAll('a[href], button:not([disabled])')].filter((el) => el.offsetParent !== null) : []);
+  // V25: move focus into the opened menu and keep Tab inside it; Escape closes it and returns focus to the menu button.
+  useEffect(() => {
+    if (!open) {
+      if (wasOpen.current) { wasOpen.current = false; if (menuButton.current && menuButton.current.offsetParent !== null) menuButton.current.focus(); }
+      return undefined;
+    }
+    wasOpen.current = true;
+    const t = setTimeout(() => {
+      const items = drawerItems();
+      const active = items.find((el) => el.getAttribute('aria-current') === 'page');
+      (active || items[0])?.focus();
+    }, 0);
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); return; }
+      if (e.key !== 'Tab') return;
+      const items = [menuButton.current, ...drawerItems()].filter((el) => el && el.offsetParent !== null);
+      if (!items.length) return;
+      const idx = items.indexOf(document.activeElement);
+      if (e.shiftKey && idx <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+      else if (!e.shiftKey && (idx === items.length - 1 || idx === -1)) { e.preventDefault(); items[0].focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { clearTimeout(t); window.removeEventListener('keydown', onKey); };
+  }, [open]);
+  // V25: when the cabinet switches to the wide layout with the menu open, move focus to the same link in the sidebar.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e) => {
+      if (!e.matches || !open) return;
+      const focused = document.activeElement;
+      const href = focused?.getAttribute?.('href');
+      setOpen(false);
+      wasOpen.current = false;
+      setTimeout(() => {
+        const links = sidebarRef.current ? [...sidebarRef.current.querySelectorAll('a[href]')] : [];
+        const same = href ? links.find((a) => a.getAttribute('href') === href) : null;
+        (same || links.find((a) => a.getAttribute('aria-current') === 'page') || links[0])?.focus();
+      }, 0);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [open]);
   useIdleSignOut(admin ? IDLE_ADMIN_MS : IDLE_CLIENT_MS, signOut);
 
   const sidebar = (
@@ -136,18 +184,18 @@ function AppLayout({ nav, admin }) {
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
-      <aside className="hidden lg:flex lg:flex-col lg:h-screen lg:sticky lg:top-0 border-r border-border bg-card/70 px-4 py-5 overflow-y-auto">
+      <aside ref={sidebarRef} className="hidden lg:flex lg:flex-col lg:h-screen lg:sticky lg:top-[var(--c2b-test-banner-h,0px)] border-r border-border bg-card/70 px-4 py-5 overflow-y-auto">
         {sidebar}
       </aside>
       {open ? (
         <div className="lg:hidden fixed inset-0 z-50">
           <button type="button" className="absolute inset-0 bg-black/60" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="relative h-full w-[min(100%,300px)] bg-card border-r border-border px-4 py-5 overflow-y-auto">{sidebar}</div>
+          <div ref={drawer} role="dialog" aria-modal="true" aria-label="Menu" className="relative h-full w-[min(100%,300px)] bg-card border-r border-border px-4 py-5 overflow-y-auto">{sidebar}</div>
         </div>
       ) : null}
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/80 px-4 py-3 backdrop-blur lg:hidden">
-          <button type="button" className="rounded-md p-2" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen((v) => !v)}>
+        <header className="sticky top-[var(--c2b-test-banner-h,0px)] z-30 flex items-center gap-3 border-b border-border bg-background/80 px-4 py-3 backdrop-blur lg:hidden">
+          <button ref={menuButton} type="button" className="rounded-md p-2" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
           <AppLogo to={admin ? '/app/admin' : '/app'} />
