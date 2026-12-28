@@ -1,4 +1,4 @@
-export default function BlogHeroBand({ kicker, title }) {
+export default function BlogHeroBand({ kicker, title, titleId }) {
   return (
     <div className="relative overflow-hidden border-b border-border bg-gradient-to-br from-graphite via-secondary to-graphite">
       <div
@@ -17,7 +17,11 @@ export default function BlogHeroBand({ kicker, title }) {
           </p>
         ) : null}
         {title ? (
-          <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-foreground leading-tight max-w-3xl">
+          <h1
+            id={titleId}
+            tabIndex={titleId ? -1 : undefined}
+            className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-foreground leading-tight max-w-3xl focus:outline-none"
+          >
             {title}
           </h1>
         ) : null}

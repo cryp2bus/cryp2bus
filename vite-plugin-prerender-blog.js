@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { marked } from 'marked';
 import { parseBlogMdx } from './src/lib/blog-parse.js';
+import { renderBlogMarkdown, withBlogBase } from './src/lib/blog-markdown.js';
 import {
   buildArticleJsonLd,
   canonicalBlogIndexUrl,
@@ -76,9 +76,14 @@ function applyMeta(indexHtml, { title, description, canonical, image, jsonLd, bo
 }
 
 export function prerenderBlog() {
+  // Deployment base path: '/' on PROD, '/cryp2bus-test/' on TEST.
+  let base = '/';
   return {
     name: 'prerender-blog',
     apply: 'build',
+    configResolved(config) {
+      base = config.base || '/';
+    },
     closeBundle() {
       const dist = resolve('dist');
       const indexPath = join(dist, 'index.html');
@@ -111,7 +116,7 @@ export function prerenderBlog() {
         bodyHtml: `<main><h1>Cryp2bus blog</h1><ul>${posts
           .map(
             (post) =>
-              `<li><a href="/blog/${post.slug}/">${escapeHtml(post.title)}</a></li>`,
+              `<li><a href="${withBlogBase(`/blog/${post.slug}/`, base)}">${escapeHtml(post.title)}</a></li>`,
           )
           .join('')}</ul></main>`,
       });
@@ -120,7 +125,7 @@ export function prerenderBlog() {
       for (const post of posts) {
         const dir = join(dist, 'blog', post.slug);
         mkdirSync(dir, { recursive: true });
-        const body = marked.parse(post.body || '', { gfm: true, breaks: false });
+        const body = renderBlogMarkdown(post.body || '', base);
         const page = applyMeta(indexHtml, {
           title: `${post.title} · Cryptobus`,
           description: post.description,
