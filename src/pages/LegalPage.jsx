@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import PageHeader from '@/components/site/PageHeader';
 import { OPERATOR_STATEMENT } from '@/lib/company';
@@ -6,6 +7,10 @@ import { LEGAL_DOCS } from '@/lib/legal-docs';
 export default function LegalPage() {
   const { slug } = useParams();
   const doc = LEGAL_DOCS[slug];
+  // Same titles as the prerendered pages (QA V82).
+  useEffect(() => {
+    document.title = doc ? `${doc.title} · Cryp2bus` : 'Document not found · Cryp2bus';
+  }, [doc]);
 
   if (!doc) {
     return (
