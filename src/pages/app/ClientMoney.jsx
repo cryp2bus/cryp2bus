@@ -61,7 +61,11 @@ function AddBeneficiary({ company, onDone, onClose }) {
             <SelectInput id="kind" value={f.kind} onChange={set('kind')}><option value="wallet">Crypto wallet</option><option value="iban">Bank account (IBAN)</option></SelectInput>
           </Field>
           <Field id="is_own" label="Belongs to">
-            <SelectInput id="is_own" value={f.is_own} onChange={set('is_own')}><option value="own">Our company</option><option value="third">A supplier or other company</option></SelectInput>
+            <SelectInput id="is_own" value={f.is_own} onChange={(e) => {
+              // V07: the holder follows the owner: cleared for a third party, our company name for our own.
+              const is_own = e.target.value;
+              setF((x) => (is_own === x.is_own ? x : { ...x, is_own, holder: is_own === 'own' ? company.legal_name : '' }));
+            }}><option value="own">Our company</option><option value="third">A supplier or other company</option></SelectInput>
           </Field>
           <Field id="label" label="Name in the cabinet"><TextInput id="label" value={f.label} onChange={set('label')} /></Field>
           <Field id="holder" label={f.kind === 'iban' ? 'Account holder' : 'Wallet owner'}><TextInput id="holder" value={f.holder} onChange={set('holder')} /></Field>
@@ -141,10 +145,12 @@ export function ClientBeneficiaries() {
 
 const EMPTY_REQUEST = { kind: 'buy', asset: 'USDT', fiat: 'EUR', amount: '', amount_unit: 'fiat', beneficiary: '', note: '', invoice_number: '', invoice_date: '' };
 
-function InvoicePicker({ company, value, onChange, ocrOn = false }) {
+function InvoicePicker({ company, value, onChange, ocrOn = false, onBusy, onError }) {
   const input = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [busy, setBusyState] = useState(false);
+  const [error, setErrorState] = useState('');
+  const setBusy = (v) => { setBusyState(v); onBusy?.(v); };
+  const setError = (v) => { setErrorState(v); onError?.(v); };
   const pick = async (file) => {
     setError('');
     if (!ALLOWED_MIME.includes(file.type)) return setError('Upload a PDF, PNG or JPG file.');
@@ -184,7 +190,7 @@ function InvoicePicker({ company, value, onChange, ocrOn = false }) {
 const norm = (v) => String(v ?? '').replace(/\s/g, '').toUpperCase();
 
 /** Feature flag invoice_ocr: read the uploaded invoice and suggest values; the client confirms before they are used. */
-function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
+function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply, onRead }) {
   const [state, setState] = useState({ busy: false, error: '', data: null, applied: false });
   const read = async () => {
     setState({ busy: true, error: '', data: null, applied: false });
@@ -196,6 +202,7 @@ function InvoiceOcrSuggestion({ invoice, beneficiaries, onApply }) {
       return setState({ busy: false, error: message || 'Could not read the invoice automatically. Fill in the details manually.', data: null, applied: false });
     }
     setState({ busy: false, error: '', data: data.extraction, applied: false });
+    onRead?.(data.extraction);
   };
   const x = state.data;
   const match = x ? beneficiaries.find((b) => b.status === 'approved' && ((x.iban && b.kind === 'iban' && norm(b.iban) === norm(x.iban))
@@ -254,21 +261,87 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   const [invoiceFor, setInvoiceFor] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const formRef = useRef(null);
+  // V68 / V69: validation messages live next to their field.
+  const [fieldErrors, setFieldErrors] = useState({});
+  // V03 / V04: explain why the amount was cleared after its unit changed.
+  const [unitHint, setUnitHint] = useState('');
+  // V71: the wallet that was reset because its network cannot carry the new asset.
+  const [walletReset, setWalletReset] = useState(null);
+  // V47: recipient confirmed for the attached invoice after the recipient changed ("<path>|<beneficiary>").
+  const [recipientAck, setRecipientAck] = useState('');
+  // V48 / V86: upload state of the invoice picker.
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  // V86: keep the upload error inside the visible area above the on-screen keyboard.
+  const [viewportBottom, setViewportBottom] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || !uploadError) return undefined;
+    const update = () => setViewportBottom(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
+  }, [uploadError]);
+  // V49 / V50 / V65: what the reader found in the attached file.
+  const [ocr, setOcr] = useState(null);
+  const unitOf = (f) => {
+    const b = beneficiaries.find((x) => x.id === f.beneficiary);
+    const bank = f.kind === 'payment' && b?.kind === 'iban';
+    const unit = bank ? 'fiat' : f.amount_unit;
+    return { unit, code: unit === 'asset' ? f.asset : f.fiat, bank };
+  };
   const set = (key) => (e) => {
     const value = e.target.value;
     setError('');
-    setForm((f) => {
-      const next = { ...f, [key]: value };
-      if (key === 'kind') next.beneficiary = '';
-      // A wallet that cannot receive the new asset must not stay selected.
-      if ((key === 'asset' || key === 'kind') && next.beneficiary) {
-        const b = beneficiaries.find((x) => x.id === next.beneficiary);
-        if (b?.kind === 'wallet' && !walletMatchesAsset(next.asset, b.network)) next.beneficiary = '';
-      }
-      return next;
+    const before = form;
+    const next = { ...before, [key]: value };
+    if (key === 'kind') next.beneficiary = '';
+    // A wallet that cannot receive the new asset must not stay selected.
+    let reset = null;
+    if ((key === 'asset' || key === 'kind') && next.beneficiary) {
+      const b = beneficiaries.find((x) => x.id === next.beneficiary);
+      if (b?.kind === 'wallet' && !walletMatchesAsset(next.asset, b.network)) { reset = b; next.beneficiary = ''; }
+    }
+    if (key === 'asset' || key === 'kind') setWalletReset(reset);
+    if (key === 'beneficiary') setWalletReset(null);
+    const u0 = unitOf(before);
+    // V04: a bank payout is always in fiat; remember that so switching back to a wallet does not turn it into crypto.
+    const u1 = unitOf(next);
+    if (u1.bank) next.amount_unit = 'fiat';
+    let hint = '';
+    if (key === 'kind' && before.kind !== 'payment' && value === 'payment' && before.amount) {
+      // V04: leaving Sell crypto for an invoice payment: the previous volume is not an invoice amount.
+      next.amount = '';
+      hint = 'The request type changed to an invoice payment. Enter the invoice amount again.';
+    } else if (before.amount && (u0.unit !== u1.unit || u0.code !== u1.code)) {
+      // V03 / V04: the amount was typed in another unit; never reinterpret the same number.
+      next.amount = '';
+      hint = 'The amount was in ' + u0.code + '. Enter it again in ' + u1.code + (u1.unit === 'asset' ? '' : '') + '.';
+    }
+    if (['kind', 'asset', 'fiat', 'amount_unit', 'beneficiary'].includes(key)) setUnitHint(hint);
+    if (key === 'amount') setUnitHint('');
+    setForm(next);
+    setFieldErrors((prev) => {
+      const out = { ...prev };
+      if (key === 'amount' || hint) out.amount = key === 'amount' ? amountError(value, next) : '';
+      if (key === 'beneficiary' || reset) out.beneficiary = '';
+      return out;
     });
   };
+  const amountError = (raw, f) => {
+    const amount = parseDecimal(raw);
+    if (!Number.isFinite(amount) || !(amount > 0)) return 'Enter an amount greater than zero (use digits, with a dot or comma for decimals).';
+    const u = unitOf(f);
+    const maxDec = u.unit === 'asset' ? (ASSET_DECIMALS[f.asset] ?? 8) : 8;
+    if (decimalPlaces(amount) > maxDec) return 'Use at most ' + maxDec + ' decimal place' + (maxDec === 1 ? '' : 's') + ' for ' + u.code + '.';
+    return '';
+  };
   const kind = REQUEST_KINDS[form.kind];
+  // V47: the invoice was attached for another recipient and the client has not confirmed the new one.
+  const recipientChanged = Boolean(form.kind === 'payment' && invoice && invoiceFor && form.beneficiary && invoiceFor !== form.beneficiary);
+  const recipientBlocked = recipientChanged && recipientAck !== invoice.path + '|' + form.beneficiary;
   const usesWallet = (b) => b.kind === 'wallet';
   const options = beneficiaries.filter((b) => b.status === 'approved' && kind.kinds.includes(b.kind)
     && (!usesWallet(b) || walletMatchesAsset(form.asset, b.network)));
@@ -304,39 +377,72 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   const clearDraft = () => { try { sessionStorage.removeItem(draftKey); } catch { /* ignore */ } };
   // Duplicate invoice hint: same file name or same invoice number already used by this company.
   const previous = useLoad(async () => must(await supabase.from('c2b_requests').select('ref,status,invoice_name,invoice_number,invoice_date').eq('kind', 'payment').not('invoice_path', 'is', null).order('created_at', { ascending: false }).limit(500)), []);
+  const typedNumber = form.invoice_number.trim().toLowerCase();
+  const readNumber = !typedNumber && ocr?.invoiceNumber ? String(ocr.invoiceNumber).trim().toLowerCase() : '';
+  const dupNumber = typedNumber || readNumber;
   const duplicate = form.kind === 'payment' && invoice ? (previous.data ?? []).find((x) => x.status !== 'cancelled' && x.status !== 'rejected'
-    && ((form.invoice_number.trim() && x.invoice_number && x.invoice_number.trim().toLowerCase() === form.invoice_number.trim().toLowerCase())
-      || (!form.invoice_number.trim() && x.invoice_name && x.invoice_name === invoice.name))) : null;
+    && ((dupNumber && x.invoice_number && x.invoice_number.trim().toLowerCase() === dupNumber)
+      || (!dupNumber && x.invoice_name && x.invoice_name === invoice.name))) : null;
+  const duplicateByNumber = Boolean(duplicate && dupNumber && duplicate.invoice_number && duplicate.invoice_number.trim().toLowerCase() === dupNumber);
   const bankPayout = form.kind === 'payment' && selected?.kind === 'iban';
+  // V65: the reader found no total in the current file and the client has not entered an amount yet.
+  const missingTotal = Boolean(form.kind === 'payment' && invoice && ocr && !ocr.amount && !form.amount.trim());
   const ocrOn = useFeatureFlag('invoice_ocr');
-  const applyOcr = (x, match) => setForm((f) => ({
-    ...f,
-    // The suggestion belongs to the attached file: a value the reader did not find is cleared, not kept from a previous invoice.
-    amount: x.amount ? String(x.amount) : '',
-    amount_unit: x.amount ? 'fiat' : f.amount_unit,
-    fiat: x.currency && FIAT.includes(x.currency) ? x.currency : f.fiat,
-    invoice_number: x.invoiceNumber || '',
-    invoice_date: x.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(x.invoiceDate) ? x.invoiceDate : '',
-    beneficiary: match ? match.id : f.beneficiary,
-  }));
+  const applyOcr = (x, match) => setForm((f) => {
+    const next = {
+      ...f,
+      // The suggestion belongs to the attached file: a value the reader did not find is cleared, not kept from a previous invoice.
+      amount: x.amount ? String(x.amount) : '',
+      amount_unit: x.amount ? 'fiat' : f.amount_unit,
+      fiat: x.currency && FIAT.includes(x.currency) ? x.currency : f.fiat,
+      invoice_number: x.invoiceNumber || '',
+      invoice_date: x.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(x.invoiceDate) ? x.invoiceDate : '',
+      beneficiary: match ? match.id : f.beneficiary,
+    };
+    // V49: the invoice has no single total (missing or ambiguous): keep the amount, currency and unit typed by the client.
+    if (!x.amount) {
+      next.amount = f.amount;
+      next.amount_unit = f.amount_unit;
+      next.fiat = f.fiat;
+    } else if (f.amount.trim()) {
+      const same = parseDecimal(f.amount) === Number(x.amount) && (!x.currency || x.currency === f.fiat);
+      if (!same && !window.confirm('Replace the amount you entered (' + f.amount + ' ' + (f.amount_unit === 'asset' ? f.asset : f.fiat) + ') with ' + x.amount + (x.currency ? ' ' + x.currency : '') + ' from the invoice?')) {
+        next.amount = f.amount;
+        next.amount_unit = f.amount_unit;
+        next.fiat = f.fiat;
+      }
+    }
+    return next;
+  });
   const applyAndRemember = (x, match) => { applyOcr(x, match); setInvoiceFor(match ? match.id : form.beneficiary || ''); };
   const replaceInvoice = (next) => {
     // A different file: values read from or typed for the previous file no longer apply.
     if (invoice && next?.path !== invoice.path) setForm((f) => ({ ...f, amount: '', invoice_number: '', invoice_date: '' }));
     setInvoice(next);
     setInvoiceFor(form.beneficiary || '');
+    setOcr(null);
+    setRecipientAck('');
   };
   const submit = async (event) => {
     event.preventDefault();
     setError('');
+    // V47 / V48: never send while the invoice is being replaced or the changed recipient is not confirmed.
+    if (invoiceBusy) return setError('Wait until the invoice upload has finished.');
+    if (recipientBlocked) return setError('The recipient was changed after this invoice was attached. Confirm that the invoice belongs to the recipient selected now, or attach the invoice again.');
     const amount = parseDecimal(form.amount);
-    if (!Number.isFinite(amount) || !(amount > 0)) return setError('Enter an amount greater than zero (use digits, with a dot or comma for decimals).');
-    const maxDec = (bankPayout ? 'fiat' : form.amount_unit) === 'asset' ? (ASSET_DECIMALS[form.asset] ?? 8) : 8;
-    if (decimalPlaces(amount) > maxDec) {
-      return setError(`Use at most ${maxDec} decimal place${maxDec === 1 ? '' : 's'} for ${(bankPayout ? 'fiat' : form.amount_unit) === 'asset' ? form.asset : form.fiat}.`);
+    const errs = {};
+    const aErr = amountError(form.amount, form);
+    if (aErr) errs.amount = aErr;
+    if (!form.beneficiary) errs.beneficiary = 'Choose the ' + kind.destination.toLowerCase() + '.';
+    else if (selected?.kind === 'wallet' && !walletMatchesAsset(form.asset, selected.network)) errs.beneficiary = 'The selected wallet is on ' + selected.network + ', which cannot receive ' + form.asset + '. Choose another wallet.';
+    setFieldErrors(errs);
+    const firstBad = ['amount', 'beneficiary'].find((k) => errs[k]);
+    if (firstBad) {
+      const el = formRef.current?.querySelector('#' + firstBad);
+      el?.focus();
+      el?.scrollIntoView?.({ block: 'center' });
+      return;
     }
-    if (!form.beneficiary) return setError(`Choose the ${kind.destination.toLowerCase()}.`);
-    if (selected?.kind === 'wallet' && !walletMatchesAsset(form.asset, selected.network)) return setError(`The selected wallet is on ${selected.network}, which cannot receive ${form.asset}. Choose another wallet.`);
     if (form.kind === 'payment' && !invoice) return setError('Attach the invoice.');
     setPending(true);
     const { error: err } = await supabase.rpc('c2b_create_request', {
@@ -353,8 +459,14 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
   return (
     <Card title="New request" action={<Button size="sm" variant="ghost" onClick={() => { clearDraft(); onClose(); }}>Close</Button>}>
         {draftRestored ? <Notice tone="muted">Your draft from this browser tab was restored.{invoice ? ` Attached invoice: ${invoice.name}.` : ''}</Notice> : null}
-      <form className="space-y-4" noValidate onSubmit={submit}>
+      <form ref={formRef} className="space-y-4" noValidate onSubmit={submit}>
         <FormError message={error} />
+        {uploadError ? (
+          <div role="alert" data-testid="invoice-upload-error" className="fixed left-3 right-3 z-50 flex items-start justify-between gap-3 rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive shadow-lg" style={{ bottom: viewportBottom + 12 }}>
+            <span>{uploadError} The previous invoice is still attached.</span>
+            <button type="button" className="shrink-0 underline" onClick={() => setUploadError('')}>Dismiss</button>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="kind" label="Type">
             <SelectInput id="kind" value={form.kind} onChange={set('kind')}>
@@ -366,19 +478,35 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
             <Field id="fiat" label="Currency"><SelectInput id="fiat" value={form.fiat} onChange={set('fiat')}>{FIAT.map((a) => <option key={a}>{a}</option>)}</SelectInput></Field>
           </div>
           <div className="grid grid-cols-[1fr_auto] gap-3">
-            <Field id="amount" label="Amount"><TextInput id="amount" inputMode="decimal" value={form.amount} onChange={set('amount')} /></Field>
+            <Field id="amount" label="Amount" error={fieldErrors.amount}>
+              <TextInput id="amount" inputMode="decimal" error={fieldErrors.amount} value={form.amount} onChange={set('amount')} aria-describedby={[fieldErrors.amount ? 'amount-error' : '', missingTotal ? 'amount-missing-total' : '', unitHint ? 'amount-unit-hint' : ''].filter(Boolean).join(' ') || undefined} />
+              {unitHint ? <p id="amount-unit-hint" className="text-xs text-amber-600" role="status" data-testid="amount-unit-hint">{unitHint}</p> : null}
+              {missingTotal ? <p id="amount-missing-total" className="text-xs text-amber-600" role="status" data-testid="amount-missing-total">No total was found in the invoice. Enter the amount to pay manually.</p> : null}
+            </Field>
             <Field id="amount_unit" label="In">
               <SelectInput id="amount_unit" value={bankPayout ? 'fiat' : form.amount_unit} disabled={bankPayout} onChange={set('amount_unit')}>
                 <option value="fiat">{form.fiat}</option><option value="asset">{form.asset}</option>
               </SelectInput>
             </Field>
           </div>
-          <Field id="beneficiary" label={kind.destination} hint={options.length ? kind.destinationHint : undefined}>
-            <SelectInput id="beneficiary" value={form.beneficiary} onChange={set('beneficiary')}>
+          <Field id="beneficiary" label={kind.destination} hint={options.length ? kind.destinationHint : undefined} error={fieldErrors.beneficiary}>
+            <SelectInput id="beneficiary" error={fieldErrors.beneficiary} value={form.beneficiary} onChange={set('beneficiary')}
+              aria-describedby={[fieldErrors.beneficiary ? 'beneficiary-error' : '', walletReset ? 'beneficiary-reset' : '', selected ? 'beneficiary-selected' : ''].filter(Boolean).join(' ') || undefined}>
               <option value="">{options.length ? 'Select…' : 'Nothing approved yet'}</option>
-              {options.map((b) => <option key={b.id} value={b.id}>{beneficiaryLine(b).slice(0, 60)}{b.kind === 'iban' ? (b.is_own ? ' · own account' : ' · supplier / third party') : ''}</option>)}
+              {options.map((b) => <option key={b.id} value={b.id}>{b.label} · {b.kind === 'iban' ? b.iban : `${b.network} · ${b.address}`}{b.kind === 'iban' ? (b.is_own ? ' · own account' : ' · supplier / third party') : ''}</option>)}
             </SelectInput>
-            {hiddenWallets ? <p className="mt-1 text-xs text-muted-foreground">{hiddenWallets} approved wallet{hiddenWallets > 1 ? 's are' : ' is'} on a network that does not carry {form.asset} and {hiddenWallets > 1 ? 'are' : 'is'} not shown.</p> : null}
+            {selected ? (
+              <p id="beneficiary-selected" className="mt-1 break-all text-xs text-muted-foreground" data-testid="beneficiary-selected">
+                {selected.kind === 'iban' ? <>Selected: {selected.label} · <span className="font-mono">{selected.iban}</span>{selected.holder_name ? ` · ${selected.holder_name}` : ''}</>
+                  : <>Selected: {selected.label} · {selected.network} · <span className="font-mono">{selected.address}</span></>}
+              </p>
+            ) : null}
+            {walletReset && !form.beneficiary ? (
+              <p id="beneficiary-reset" role="status" className="mt-1 text-xs text-amber-600" data-testid="beneficiary-reset">
+                “{walletReset.label}” ({walletReset.network}) was cleared because that network cannot receive {form.asset}. Choose a wallet that can.
+              </p>
+            ) : null}
+            {hiddenWallets && !walletReset ? <p className="mt-1 text-xs text-muted-foreground">{hiddenWallets} approved wallet{hiddenWallets > 1 ? 's are' : ' is'} on a network that does not carry {form.asset} and {hiddenWallets > 1 ? 'are' : 'is'} not shown.</p> : null}
             {form.kind === 'sell' && selected && !selected.is_own ? <p className="mt-1 text-xs text-amber-600" data-testid="third-party-payout">This account belongs to a supplier or another company, not to your company. Check that the payout should go there.</p> : null}
             {selected?.kind === 'wallet' && !walletMatchesAsset(form.asset, selected.network) ? <p className="mt-1 text-xs text-destructive">This wallet is on {selected.network} and cannot receive {form.asset}.</p> : null}
            </Field>
@@ -391,14 +519,20 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           {form.kind === 'payment' ? (
             <>
               <div className="sm:col-span-2">
-                <InvoicePicker company={company} value={invoice} onChange={replaceInvoice} ocrOn={ocrOn} />
-                {ocrOn && invoice ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyAndRemember} /> : null}
+                <InvoicePicker company={company} value={invoice} onChange={replaceInvoice} ocrOn={ocrOn} onBusy={setInvoiceBusy} onError={setUploadError} />
+                {ocrOn && invoice && !invoiceBusy ? <InvoiceOcrSuggestion key={invoice.path} invoice={invoice} beneficiaries={beneficiaries} onApply={applyAndRemember} onRead={setOcr} /> : null}
+                {invoiceBusy ? <p className="mt-1 text-xs text-muted-foreground" role="status">Uploading the invoice… Request a quote is unavailable until it finishes.</p> : null}
               </div>
-              {invoice && invoiceFor && form.beneficiary && invoiceFor !== form.beneficiary ? (
-                <div className="sm:col-span-2"><Notice tone="amber"><span data-testid="invoice-recipient-changed">The recipient was changed after this invoice was attached. Check that {invoice.name} belongs to the recipient selected now.</span></Notice></div>
+              {recipientChanged ? (
+                <div className="sm:col-span-2"><Notice tone="amber">
+                  <span data-testid="invoice-recipient-changed">The recipient was changed after this invoice was attached. Check that {invoice.name} belongs to the recipient selected now.</span>
+                  {recipientBlocked ? (
+                    <div className="mt-2"><Button type="button" size="sm" variant="outline" data-testid="invoice-recipient-confirm" onClick={() => setRecipientAck(invoice.path + '|' + form.beneficiary)}>I checked: this invoice belongs to the selected recipient</Button></div>
+                  ) : <p className="mt-1 text-xs" data-testid="invoice-recipient-confirmed">Confirmed for the recipient selected now.</p>}
+                </Notice></div>
               ) : null}
               {duplicate ? (
-                <div className="sm:col-span-2"><Notice tone="amber"><span data-testid="invoice-duplicate">Possible duplicate: request {duplicate.ref} already uses {duplicate.invoice_number && form.invoice_number.trim() ? `invoice number ${duplicate.invoice_number}` : 'a file with this name'}. Check before sending.</span></Notice></div>
+                <div className="sm:col-span-2"><Notice tone="amber"><span data-testid="invoice-duplicate">Possible duplicate: request {duplicate.ref} already uses {duplicateByNumber ? `invoice number ${duplicate.invoice_number}` : 'a file with this name'}. Check before sending.</span></Notice></div>
               ) : null}
               <Field id="invoice_number" label="Invoice number"><TextInput id="invoice_number" value={form.invoice_number} onChange={set('invoice_number')} /></Field>
               <Field id="invoice_date" label="Invoice date"><TextInput id="invoice_date" type="date" value={form.invoice_date} onChange={set('invoice_date')} /></Field>
@@ -412,7 +546,8 @@ function NewRequest({ company, beneficiaries, onCreated, onClose }) {
           Next step: our team sends you a quote with the rate, fee (from 0.5%) and spread. Nothing is executed until you accept it. Transfers are carried out
           manually by our team and the request is marked as executed afterwards.
         </Notice>
-        <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Request a quote'}</Button>
+        <Button type="submit" disabled={pending || invoiceBusy || recipientBlocked}>{pending ? 'Sending…' : 'Request a quote'}</Button>
+        {recipientBlocked ? <p className="text-xs text-amber-600">Confirm the recipient of the attached invoice before requesting a quote.</p> : null}
       </form>
     </Card>
   );
